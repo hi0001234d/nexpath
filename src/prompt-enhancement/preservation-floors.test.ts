@@ -306,6 +306,47 @@ describe('T4 — floors must be able to fire on a real composed body', () => {
 });
 
 
+describe('T4 — explicit requirement polarity changes', () => {
+  it('detects a prohibited API change rephrased as an allowed update', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Update the public API if necessary to support the feature.',
+    });
+
+    expect(violations.some((item) =>
+      item.floorId === 'do_not_statements'
+      && item.hardFailReason.includes('explicitly protected'),
+    )).toBe(true);
+  });
+
+  it('detects a prohibited deletion rephrased with a different surrounding sentence', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Never delete customer records.',
+      generatedBodyText: 'Remove customer records that are no longer active.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+  });
+
+  it('does not flag unrelated actions that do not share the protected target', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Update the documentation and improve the examples.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(false);
+  });
+
+  it('does not flag a generated body that preserves the prohibition', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Keep the public API unchanged while implementing the feature.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(false);
+  });
+});
+
 describe('T4 — case-sensitive technical identities', () => {
   it.each([
     ['file_paths', 'src/API.ts', 'src/api.ts'],
