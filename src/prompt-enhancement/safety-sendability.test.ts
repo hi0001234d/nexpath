@@ -1832,7 +1832,7 @@ describe('IntentLock preservation validation', () => {
         '',
         'Generated instruction:',
         'Return the result as structured JSON.',
-      ].join('\\n'),
+      ].join('\n'),
     };
 
     const result = validatePromptEnhancementSafety({ currentBody });
