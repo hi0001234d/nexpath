@@ -304,3 +304,37 @@ describe('T4 — floors must be able to fire on a real composed body', () => {
     expect(floorsFor(prompt, 'The bug is in the payment module.')).toContain('file_paths');
   });
 });
+
+
+describe('T4 — case-sensitive technical identities', () => {
+  it.each([
+    ['file_paths', 'src/API.ts', 'src/api.ts'],
+    ['module_api_names', 'importCsv', 'importCSV'],
+    ['branch_names', 'feature/Checkout', 'feature/checkout'],
+    ['issue_ids', 'PROJ-4821', 'proj-4821'],
+    ['commands', 'git status', 'git Status'],
+    ['error_names', 'ValidationError', 'validationError'],
+    ['test_names', 'checkout.test.ts', 'Checkout.test.ts'],
+    ['urls', 'https://example.test/RunBook', 'https://example.test/runbook'],
+  ] as const)('%s detects a case-only identity change', (floorId, original, generated) => {
+    expect(floorsFor(original, generated)).toContain(floorId);
+  });
+
+  it('still accepts an exact technical identity in generated wording', () => {
+    expect(floorsFor(
+      'the bug is in src/API.ts and importCsv is failing',
+      'Inspect src/API.ts because importCsv is failing.',
+    )).not.toContain('file_paths');
+    expect(floorsFor(
+      'the bug is in src/API.ts and importCsv is failing',
+      'Inspect src/API.ts because importCsv is failing.',
+    )).not.toContain('module_api_names');
+  });
+
+  it('keeps natural-language preservation checks case-insensitive', () => {
+    expect(floorsFor(
+      'do not change the public API shape',
+      'Do Not Change The Public API Shape.',
+    )).not.toContain('do_not_statements');
+  });
+});
