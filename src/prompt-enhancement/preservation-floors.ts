@@ -366,6 +366,16 @@ function explicitNegativeActionContradiction(
       const generatedAction = generatedMatch[0]?.toLowerCase();
       if (!generatedAction) continue;
       const start = Math.max(0, generatedMatch.index ?? 0);
+      const lineStart = Math.max(
+        generatedBodyText.lastIndexOf('\n', start - 1) + 1,
+        generatedBodyText.lastIndexOf('.', start - 1) + 1,
+        generatedBodyText.lastIndexOf('!', start - 1) + 1,
+        generatedBodyText.lastIndexOf('?', start - 1) + 1,
+        generatedBodyText.lastIndexOf(';', start - 1) + 1,
+      );
+      const precedingClause = generatedBodyText.slice(lineStart, start);
+      // An action verb inside a preserved negative clause is not authorization.
+      if (/\b(?:do not|don't|never|must not|cannot|can't|avoid)\b[^.!?;\n]*$/i.test(precedingClause)) continue;
       const generatedClause = generatedBodyText.slice(start, start + 180).toLowerCase();
       // Require at least one meaningful target token in the same generated clause.
       // This favors precision over catching every possible paraphrase.
@@ -396,6 +406,10 @@ export function checkPromptEnhancementPreservationFloorsV1(input: {
   const violations: PromptEnhancementPreservationFloorViolationV1[] = [];
 
   for (const matcher of FLOOR_MATCHERS) {
+    // Negative-action boundaries are checked semantically below. Requiring the original
+    // wording verbatim would misclassify safe paraphrases (for example, "keep the API
+    // unchanged") and unrelated generated work as a lost requirement.
+    if (matcher.floorId === 'do_not_statements') continue;
     for (const item of matcher.extract(input.originalPromptText)) {
       // Technical identities must survive with their exact spelling. Prose-style floors
       // remain case-insensitive so ordinary sentence capitalization does not create noise.
