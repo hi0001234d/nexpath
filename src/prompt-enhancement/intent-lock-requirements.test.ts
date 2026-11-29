@@ -55,7 +55,17 @@ describe('IntentLock structured requirements', () => {
     expect(analysis.findings[1]?.explanation).toContain('not proof of contradiction');
   });
 
-  it('routes missing medium-confidence candidates to human review', () => {\n    const analysis = analyzeIntentRequirementsV1(\n      'Make sure the README is included.',\n      'Update the source files.',\n    );\n\n    expect(analysis.counts.needsReview).toBe(1);\n    expect(analysis.findings[0]?.status).toBe('needs_review');\n  });\n\n  it('does not treat case or punctuation differences as lost requirements', () => {
+  it('routes missing medium-confidence candidates to human review', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Make sure the README is included.',
+      'Update the source files.',
+    );
+
+    expect(analysis.counts.needsReview).toBe(1);
+    expect(analysis.findings[0]?.status).toBe('needs_review');
+  });
+
+  it('does not treat case or punctuation differences as lost requirements', () => {
     const analysis = analyzeIntentRequirementsV1(
       'Return the result as JSON.',
       'return the result as json',
