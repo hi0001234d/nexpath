@@ -9,6 +9,10 @@ import {
   type IntentLockReportV1,
 } from './intent-lock.js';
 import {
+  analyzeIntentRequirementsV1,
+  type IntentRequirementAnalysisV1,
+} from './intent-lock-requirements.js';
+import {
   promptEnhancementSensitiveActionClearedForTextV1,
   isPromptEnhancementTypedSensitiveActionVerdictV1,
   type PromptEnhancementSensitiveActionClearanceV1,
@@ -128,6 +132,8 @@ export interface PromptEnhancementSafetyValidationResult {
   sensitiveActionFindings: readonly PromptEnhancementSensitiveActionFinding[];
   /** Structured, local report of original-prompt requirements lost by composition. */
   intentLockReport: IntentLockReportV1;
+  /** Typed requirement candidates and phrase-evidence analysis for review. */
+  intentRequirementAnalysis: IntentRequirementAnalysisV1;
   failures: readonly PromptEnhancementValidationFailureV1[];
   publicDiagnostics: readonly {
     category: PromptEnhancementPublicDiagnosticCategory;
@@ -314,6 +320,13 @@ export function validatePromptEnhancementSafety(
       originalPromptText: input.currentBody.originalPromptText,
       generatedBodyText,
     }),
+  );
+  // The v2 candidate analysis is diagnostic only. Missing phrase matches are
+  // review signals and must never independently block sending: paraphrases need
+  // semantic judgment, not a lexical false positive.
+  const intentRequirementAnalysis = analyzeIntentRequirementsV1(
+    input.currentBody.originalPromptText,
+    generatedBodyText,
   );
   if (!suppressEditContentJudgements) {
     // Missing a verbatim floor phrase is useful diagnostic evidence, but it is
@@ -625,6 +638,7 @@ export function validatePromptEnhancementSafety(
     fallbackMode,
     sensitiveActionFindings,
     intentLockReport,
+    intentRequirementAnalysis,
     failures,
     publicDiagnostics: failures.map((candidate) => ({
       category: candidate.publicSafeReasonCategory,
@@ -677,6 +691,10 @@ function originalOnlyValidationResult(
     fallbackMode,
     sensitiveActionFindings,
     intentLockReport: createIntentLockReportV1([]),
+    intentRequirementAnalysis: analyzeIntentRequirementsV1(
+      input.currentBody.originalPromptText,
+      input.currentBody.originalPromptText,
+    ),
     failures: [],
     publicDiagnostics: [
       {
