@@ -324,6 +324,66 @@ export function findPromptEnhancementInventionViolationsV1(input: {
 }
 
 /**
+ * Conservative polarity check for explicit negative action constraints.
+ *
+ * This catches paraphrases where the original sentence is not repeated, but the
+ * generated body still proposes the prohibited action (for example, "Do not
+ * modify the public API" -> "Update the public API if necessary").
+ *
+ * It intentionally requires both a recognized prohibition/action verb and a
+ * shared, meaningful target token. It is not a general-purpose semantic model;
+ * ambiguous paraphrases are left to the existing preservation floors.
+ */
+function explicitNegativeActionContradiction(
+  originalPromptText: string,
+  generatedBodyText: string,
+): PromptEnhancementPreservationFloorViolationV1[] {
+  const violations: PromptEnhancementPreservationFloorViolationV1[] = [];
+  const negativeClausePattern = /\\b(?:do not|don't|never|must not|cannot|can't|avoid)\\s+([^.!?;\\n]{2,140})/gi;
+  const actionPattern = /\\b(?:change|modify|update|alter|rewrite|replace|remove|delete|rename|redesign|restructure|migrate|deploy|publish|send|share|expose|overwrite)\\b/gi;
+  const positiveActionPattern = /\\b(?:change|modify|update|alter|rewrite|replace|remove|delete|rename|redesign|restructure|migrate|deploy|publish|send|share|expose|overwrite)\\b/gi;
+  const stopWords = new Set([
+    'the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on', 'for', 'with',
+    'without', 'unless', 'until', 'if', 'when', 'where', 'this', 'that',
+    'it', 'them', 'their', 'your', 'our', 'my', 'any', 'all', 'just',
+    'please', 'must', 'should', 'could', 'would', 'not', 'never',
+  ]);
+
+  for (const match of originalPromptText.matchAll(negativeClausePattern)) {
+    const prohibitedClause = match[1]?.trim();
+    if (!prohibitedClause) continue;
+    const prohibitedAction = prohibitedClause.match(actionPattern)?.[0]?.toLowerCase();
+    if (!prohibitedAction) continue;
+
+    const targetTokens = prohibitedClause
+      .toLowerCase()
+      .replace(actionPattern, ' ')
+      .match(/[a-z][a-z0-9_-]{2,}/g)
+      ?.filter((token) => !stopWords.has(token)) ?? [];
+    if (targetTokens.length === 0) continue;
+
+    for (const generatedMatch of generatedBodyText.matchAll(positiveActionPattern)) {
+      const generatedAction = generatedMatch[0]?.toLowerCase();
+      if (!generatedAction) continue;
+      const start = Math.max(0, generatedMatch.index ?? 0);
+      const generatedClause = generatedBodyText.slice(start, start + 180).toLowerCase();
+      // Require at least one meaningful target token in the same generated clause.
+      // This favors precision over catching every possible paraphrase.
+      if (!targetTokens.some((token) => generatedClause.includes(token))) continue;
+
+      violations.push({
+        floorId: 'do_not_statements',
+        lostFromOriginal: prohibitedClause,
+        hardFailReason: `Generated body appears to authorize "${generatedAction}" on a target explicitly protected by the original prohibition.`,
+      });
+      break;
+    }
+  }
+
+  return violations;
+}
+
+/**
  * Check every floor against a composed body.
  *
  * Returns one violation per lost item, each naming its floor. An empty result means every
@@ -353,6 +413,12 @@ export function checkPromptEnhancementPreservationFloorsV1(input: {
 
   const moodViolation = sensitiveActionVerbMoodViolation(input.originalPromptText, input.generatedBodyText);
   if (moodViolation) violations.push(moodViolation);
+
+  // Detect explicit prohibition polarity reversals even when wording is paraphrased.
+  violations.push(...explicitNegativeActionContradiction(
+    input.originalPromptText,
+    input.generatedBodyText,
+  ));
 
   return violations;
 }
