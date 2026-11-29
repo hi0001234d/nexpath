@@ -116,13 +116,14 @@ interface NormalizedFinding {
  * The displayed requirement itself is never modified.
  */
 function normalizeForComparison(value: string): string {
+  // Keep comparison case-sensitive: paths, commands, and identifiers may be
+  // case-sensitive on the target platform or in the user's toolchain.
   return value
     .normalize('NFC')
     .replace(/\r\n?/g, '\n')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n+/g, ' ')
-    .trim()
-    .toLocaleLowerCase('en-US');
+    .trim();
 }
 
 /**
