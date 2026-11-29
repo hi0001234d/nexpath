@@ -138,7 +138,6 @@ describe('IntentLock report helpers', () => {
   });
 });
 
-
 describe('IntentLock mutation resistance — tampered report invariants', () => {
   const validReport = createIntentLockReportV1([
     finding({
@@ -226,5 +225,56 @@ describe('IntentLock mutation resistance — tampered report invariants', () => 
     expect(upper.violations[0]?.lostRequirement).toBe('src/API.ts');
     expect(lower.violations[0]?.lostRequirement).toBe('src/api.ts');
     expect(upper.violations[0]?.lostRequirement).not.toBe(lower.violations[0]?.lostRequirement);
+  });
+
+  it('rejects duplicate violations introduced after report creation', () => {
+    const duplicateReport = {
+      ...validReport,
+      violationCount: 2,
+      violations: [
+        ...validReport.violations,
+        { ...validReport.violations[0] },
+      ],
+    };
+
+    expect(isValidIntentLockReportV1(duplicateReport)).toBe(false);
+  });
+
+  it('rejects duplicate requirements hidden by whitespace changes', () => {
+    const duplicateReport = {
+      ...validReport,
+      violationCount: 2,
+      violations: [
+        ...validReport.violations,
+        {
+          ...validReport.violations[0],
+          lostRequirement: 'src/  API.ts',
+        },
+      ],
+    };
+
+    expect(isValidIntentLockReportV1(duplicateReport)).toBe(false);
+  });
+
+  it('rejects reports whose rule order is not canonical', () => {
+    const unsorted = createIntentLockReportV1([
+      finding({ floorId: 'commands', lostFromOriginal: 'npm run test' }),
+      finding({ floorId: 'file_paths', lostFromOriginal: 'src/index.ts' }),
+    ]);
+    const mutated = {
+      ...unsorted,
+      violations: [...unsorted.violations].reverse(),
+    };
+
+    expect(isValidIntentLockReportV1(mutated)).toBe(false);
+  });
+
+  it('accepts multiple findings from the same rule in stable order', () => {
+    const sameRule = createIntentLockReportV1([
+      finding({ floorId: 'file_paths', lostFromOriginal: 'src/a.ts' }),
+      finding({ floorId: 'file_paths', lostFromOriginal: 'src/b.ts' }),
+    ]);
+
+    expect(isValidIntentLockReportV1(sameRule)).toBe(true);
   });
 });
