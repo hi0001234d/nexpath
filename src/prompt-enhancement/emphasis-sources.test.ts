@@ -66,7 +66,6 @@ describe('the filter both consumers share', () => {
   });
 
   it('leaves the shared matchers byte for byte as they were (P18)', () => {
-    // The behavioural pin below can only catch a change that shows on ONE fixed text. This reads
     // Pin every text matcher in declaration order. The separate authority-mode floor
     // remains covered by its dedicated behavioural tests in preservation-floors.test.ts.
     const table = floorMatcherTable();
