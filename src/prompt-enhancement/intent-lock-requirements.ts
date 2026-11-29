@@ -133,11 +133,15 @@ export function analyzeIntentRequirementsV1(
 
     return {
       requirement,
-      status: preserved\n        ? 'preserved'\n        : requirement.confidence === 'high' ? 'not_found' : 'needs_review',
+      status: preserved
+        ? 'preserved'
+        : requirement.confidence === 'high' ? 'not_found' : 'needs_review',
       evidence: preserved ? requirement.text : null,
       explanation: preserved
         ? 'The original requirement text is present in the generated text.'
-        : requirement.confidence === 'high'\n          ? 'No normalized phrase match was found; this is a review signal, not proof of contradiction.'\n          : 'No normalized phrase match was found for this medium-confidence candidate; review whether it is a true requirement.',
+        : requirement.confidence === 'high'
+          ? 'No normalized phrase match was found; this is a review signal, not proof of contradiction.'
+          : 'No normalized phrase match was found for this medium-confidence candidate; review whether it is a true requirement.',
     };
   });
 
