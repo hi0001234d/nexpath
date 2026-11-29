@@ -248,7 +248,7 @@ describe('IntentLock mutation resistance — tampered report invariants', () => 
         ...validReport.violations,
         {
           ...validReport.violations[0],
-          lostRequirement: 'src/  API.ts',
+          lostRequirement: '  src/API.ts  ',
         },
       ],
     };
