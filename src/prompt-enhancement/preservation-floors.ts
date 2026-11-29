@@ -192,6 +192,22 @@ const FLOOR_MATCHERS: readonly FloorMatcher[] = [
 ];
 
 /**
+ * These floors carry technical identities whose spelling can be meaningful to tools,
+ * filesystems, runtimes, or remote services. Do not case-fold them during preservation.
+ */
+const CASE_SENSITIVE_FLOOR_IDS: ReadonlySet<PromptEnhancementPreservationFloorIdV1> = new Set([
+  'commands',
+  'file_paths',
+  'module_api_names',
+  'branch_names',
+  'issue_ids',
+  'stack_traces',
+  'error_names',
+  'test_names',
+  'urls',
+]);
+
+/**
  * Verb mood is the one floor that is not about an item going missing: the same content can
  * satisfy every other floor while the request turns from "plan the deploy" into "deploy".
  * Reuses the shipped authority-mode reader rather than adding a fourth heuristic for it.
@@ -318,11 +334,15 @@ export function checkPromptEnhancementPreservationFloorsV1(input: {
   generatedBodyText: string;
 }): readonly PromptEnhancementPreservationFloorViolationV1[] {
   const violations: PromptEnhancementPreservationFloorViolationV1[] = [];
-  const bodyLower = input.generatedBodyText.toLowerCase();
 
   for (const matcher of FLOOR_MATCHERS) {
     for (const item of matcher.extract(input.originalPromptText)) {
-      if (bodyLower.includes(item.toLowerCase())) continue;
+      // Technical identities must survive with their exact spelling. Prose-style floors
+      // remain case-insensitive so ordinary sentence capitalization does not create noise.
+      const preserved = CASE_SENSITIVE_FLOOR_IDS.has(matcher.floorId)
+        ? input.generatedBodyText.includes(item)
+        : input.generatedBodyText.toLowerCase().includes(item.toLowerCase());
+      if (preserved) continue;
       violations.push({
         floorId: matcher.floorId,
         lostFromOriginal: item,
