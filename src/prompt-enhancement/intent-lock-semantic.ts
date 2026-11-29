@@ -6,6 +6,7 @@
  */
 import {
   analyzeIntentRequirementsV1,
+  type IntentRequirementFindingV1,
   type IntentRequirementV1,
 } from './intent-lock-requirements.js';
 
@@ -148,7 +149,11 @@ export async function compareIntentRequirementsSemanticallyV1(
 
   const deterministic = analyzeIntentRequirementsV1(originalPrompt, generatedText);
   const findingsById = new Map<string, IntentRequirementSemanticFindingV1>();
-  const unresolved = deterministic.findings.filter((finding) => finding.status !== 'preserved');
+  const unresolved = deterministic.findings.filter(
+    (finding): finding is IntentRequirementFindingV1 & {
+      status: 'not_found' | 'needs_review';
+    } => finding.status !== 'preserved',
+  );
 
   for (const finding of deterministic.findings) {
     if (finding.status === 'preserved') {
