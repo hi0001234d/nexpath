@@ -66,10 +66,10 @@ const RULES: readonly {
 
 function splitClauses(text: string): readonly { text: string; start: number; end: number }[] {
   const clauses: { text: string; start: number; end: number }[] = [];
-  const expression = /[^\\n.!?;]+(?:[.!?;]+|$)/g;
+  const expression = /[^\n.!?;]+(?:[.!?;]+|$)/g;
   for (const match of text.matchAll(expression)) {
     const raw = match[0] ?? '';
-    const leading = raw.search(/\\S/);
+    const leading = raw.search(/\S/);
     if (leading < 0) continue;
     const value = raw.trim();
     const start = (match.index ?? 0) + leading;
@@ -86,7 +86,7 @@ function classifyClause(value: string): { kind: IntentRequirementKindV1; confide
 }
 
 function normalize(value: string): string {
-  return value.normalize('NFC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  return value.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
 /**
