@@ -343,7 +343,12 @@ describe('T4 — explicit requirement polarity changes', () => {
       generatedBodyText: 'Keep the public API unchanged while implementing the feature.',
     });
 
-    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(false);
+    // The report may record that exact wording was paraphrased; it must not
+    // report a high-confidence polarity reversal when the prohibition remains.
+    expect(violations.some((item) =>
+      item.floorId === 'do_not_statements'
+      && item.hardFailReason.includes('explicitly protected'),
+    )).toBe(false);
   });
 });
 
