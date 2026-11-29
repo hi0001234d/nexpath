@@ -54,8 +54,8 @@ const RULES: readonly {
   pattern: RegExp;
   confidence: 'high' | 'medium';
 }[] = [
-  { kind: 'must_not', pattern: /\b(?:do not|don't|never|must not|mustn't|avoid)\b/i, confidence: 'high' },
   { kind: 'permission', pattern: /\b(?:ask (?:me )?before|ask first|with (?:my|the user's) permission|do not deploy|read[- ]only|approval required)\b/i, confidence: 'high' },
+  { kind: 'must_not', pattern: /\b(?:do not|don't|never|must not|mustn't|avoid)\b/i, confidence: 'high' },
   { kind: 'output_format', pattern: /\b(?:as json|in json|as a table|in markdown|as csv|bullet points|one[- ]line|as a list)\b/i, confidence: 'high' },
   { kind: 'verification', pattern: /\b(?:verify|validation|run (?:the )?tests|add (?:a )?test|regression test|rollback|roll back|backup first|dry[- ]run)\b/i, confidence: 'high' },
   { kind: 'non_goal', pattern: /\b(?:out of scope|not in scope|do not touch|leave .* unchanged|no need to|skip .*|don't change)\b/i, confidence: 'high' },
@@ -133,11 +133,11 @@ export function analyzeIntentRequirementsV1(
 
     return {
       requirement,
-      status: preserved ? 'preserved' : 'not_found',
+      status: preserved\n        ? 'preserved'\n        : requirement.confidence === 'high' ? 'not_found' : 'needs_review',
       evidence: preserved ? requirement.text : null,
       explanation: preserved
         ? 'The original requirement text is present in the generated text.'
-        : 'No normalized phrase match was found; this is a review signal, not proof of contradiction.',
+        : requirement.confidence === 'high'\n          ? 'No normalized phrase match was found; this is a review signal, not proof of contradiction.'\n          : 'No normalized phrase match was found for this medium-confidence candidate; review whether it is a true requirement.',
     };
   });
 
