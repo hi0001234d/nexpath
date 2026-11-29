@@ -316,7 +316,17 @@ export function validatePromptEnhancementSafety(
     }),
   );
   if (!suppressEditContentJudgements) {
-    for (const violation of intentLockReport.violations) {
+    // Missing a verbatim floor phrase is useful diagnostic evidence, but it is
+    // not by itself proof that the generated prompt reverses the user's intent.
+    // Only the high-confidence polarity detector may block here. This keeps
+    // ordinary paraphrases and planning/review prompts sendable while still
+    // blocking an explicit "do not X" -> "X is allowed" contradiction.
+    const blockingIntentViolations = intentLockReport.violations.filter((violation) =>
+      violation.ruleId === 'do_not_statements'
+      && violation.explanation.startsWith('Generated body appears to authorize "')
+      && violation.explanation.includes('explicitly protected by the original prohibition.'),
+    );
+    for (const violation of blockingIntentViolations) {
       failures.push(failure({
         failureCode: `intent_lock:${violation.ruleId}`,
         stage: 'composer_output',
