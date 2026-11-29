@@ -1821,6 +1821,53 @@ describe('IntentLock preservation validation', () => {
     expect(result.sendPolicy).toBe('send_current');
   });
 
+  it('exposes structured requirement evidence without blocking harmless paraphrases', () => {
+    const originalPromptText = 'Return the result as JSON.';
+    const base = composedBody({ originalPromptText });
+    const currentBody = {
+      ...base,
+      text: [
+        'My original request (verbatim):',
+        originalPromptText,
+        '',
+        'Generated instruction:',
+        'Return the result as structured JSON.',
+      ].join('\\n'),
+    };
+
+    const result = validatePromptEnhancementSafety({ currentBody });
+
+    expect(result.intentRequirementAnalysis.counts.total).toBe(1);
+    expect(result.intentRequirementAnalysis.findings[0]).toMatchObject({
+      status: 'not_found',
+      requirement: {
+        kind: 'output_format',
+        text: originalPromptText,
+      },
+    });
+    // Phrase mismatch is diagnostic only: it is not proof that a paraphrase
+    // changed the user's intent and must not become a new send-blocking rule.
+    expect(result.sendPolicy).toBe('send_current');
+    expect(result.failures.map((item) => item.failureCode))
+      .not.toContain('intent_requirement:not_found');
+  });
+
+  it('marks requirements as preserved when Nexpath falls back to the original prompt', () => {
+    const originalPromptText = 'Do not change src/API.ts.';
+    const currentBody = composedBody({ originalPromptText });
+    const result = validatePromptEnhancementSafety({
+      currentBody,
+      actionType: 'use_original',
+    });
+
+    expect(result.intentRequirementAnalysis.counts).toEqual({
+      total: 1,
+      preserved: 1,
+      notFound: 0,
+      needsReview: 0,
+    });
+  });
+
   it('returns an empty IntentLock report for the use-original path', () => {
     const currentBody = composedBody();
     const result = validatePromptEnhancementSafety({
