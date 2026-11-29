@@ -1782,7 +1782,7 @@ describe('IntentLock preservation validation', () => {
         '',
         'Generated instruction:',
         'Reshape the public API as needed.',
-      ].join('\\n'),
+      ].join('\n'),
     };
 
     const result = validatePromptEnhancementSafety({ currentBody });
@@ -1806,12 +1806,12 @@ describe('IntentLock preservation validation', () => {
         '',
         'Generated instruction:',
         'Reshape the public API as needed.',
-      ].join('\\n'),
+      ].join('\n'),
     };
 
     const result = validatePromptEnhancementSafety({
       currentBody,
-      editedBodyText: `${currentBody.text}\\n`,
+      editedBodyText: `${currentBody.text}\n`,
     });
 
     expect(result.intentLockReport.violations.map((item) => item.ruleId))
