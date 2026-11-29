@@ -137,3 +137,94 @@ describe('IntentLock report helpers', () => {
     expect(isValidIntentLockReportV1(null)).toBe(false);
   });
 });
+
+
+describe('IntentLock mutation resistance — tampered report invariants', () => {
+  const validReport = createIntentLockReportV1([
+    finding({
+      floorId: 'file_paths',
+      lostFromOriginal: 'src/API.ts',
+      hardFailReason: 'The generated body changed the path identity.',
+    }),
+  ]);
+
+  const invalidMutations: readonly {
+    name: string;
+    mutate: (report: typeof validReport) => unknown;
+  }[] = [
+    {
+      name: 'safe flag flipped while violations remain',
+      mutate: (report) => ({ ...report, safe: true }),
+    },
+    {
+      name: 'status changed independently of safe',
+      mutate: (report) => ({ ...report, status: 'safe' }),
+    },
+    {
+      name: 'violation count incremented',
+      mutate: (report) => ({ ...report, violationCount: report.violationCount + 1 }),
+    },
+    {
+      name: 'fractional violation count',
+      mutate: (report) => ({ ...report, violationCount: 1.5 }),
+    },
+    {
+      name: 'unsafe version substituted',
+      mutate: (report) => ({ ...report, version: '9.9.9' }),
+    },
+    {
+      name: 'unknown rule identifier injected',
+      mutate: (report) => ({
+        ...report,
+        violations: [{ ...report.violations[0], ruleId: 'unknown_rule' }],
+      }),
+    },
+    {
+      name: 'empty lost requirement injected',
+      mutate: (report) => ({
+        ...report,
+        violations: [{ ...report.violations[0], lostRequirement: '   ' }],
+      }),
+    },
+    {
+      name: 'empty explanation injected',
+      mutate: (report) => ({
+        ...report,
+        violations: [{ ...report.violations[0], explanation: '' }],
+      }),
+    },
+    {
+      name: 'violation removed without updating count',
+      mutate: (report) => ({ ...report, violations: [] }),
+    },
+    {
+      name: 'negative count substituted',
+      mutate: (report) => ({ ...report, violationCount: -1 }),
+    },
+  ];
+
+  it.each(invalidMutations)('rejects mutation: $name', ({ mutate }) => {
+    expect(isValidIntentLockReportV1(mutate(validReport))).toBe(false);
+  });
+
+  it('rejects a report whose empty status is mutated into a violation status', () => {
+    const safeReport = createIntentLockReportV1([]);
+    expect(isValidIntentLockReportV1({
+      ...safeReport,
+      status: 'violations_found',
+    })).toBe(false);
+  });
+
+  it('keeps the exact original requirement when report creation receives a case-only variant', () => {
+    const upper = createIntentLockReportV1([
+      finding({ floorId: 'file_paths', lostFromOriginal: 'src/API.ts' }),
+    ]);
+    const lower = createIntentLockReportV1([
+      finding({ floorId: 'file_paths', lostFromOriginal: 'src/api.ts' }),
+    ]);
+
+    expect(upper.violations[0]?.lostRequirement).toBe('src/API.ts');
+    expect(lower.violations[0]?.lostRequirement).toBe('src/api.ts');
+    expect(upper.violations[0]?.lostRequirement).not.toBe(lower.violations[0]?.lostRequirement);
+  });
+});
