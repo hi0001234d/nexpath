@@ -339,9 +339,9 @@ function explicitNegativeActionContradiction(
   generatedBodyText: string,
 ): PromptEnhancementPreservationFloorViolationV1[] {
   const violations: PromptEnhancementPreservationFloorViolationV1[] = [];
-  const negativeClausePattern = /\\b(?:do not|don't|never|must not|cannot|can't|avoid)\\s+([^.!?;\\n]{2,140})/gi;
-  const actionPattern = /\\b(?:change|modify|update|alter|rewrite|replace|remove|delete|rename|redesign|restructure|migrate|deploy|publish|send|share|expose|overwrite)\\b/gi;
-  const positiveActionPattern = /\\b(?:change|modify|update|alter|rewrite|replace|remove|delete|rename|redesign|restructure|migrate|deploy|publish|send|share|expose|overwrite)\\b/gi;
+  const negativeClausePattern = /\b(?:do not|don't|never|must not|cannot|can't|avoid)\s+([^.!?;\n]{2,140})/gi;
+  const actionPattern = /\b(?:change|modify|update|alter|rewrite|replace|remove|delete|rename|redesign|restructure|migrate|deploy|publish|send|share|expose|overwrite)\b/gi;
+  const positiveActionPattern = /\b(?:change|modify|update|alter|rewrite|replace|remove|delete|rename|redesign|restructure|migrate|deploy|publish|send|share|expose|overwrite)\b/gi;
   const stopWords = new Set([
     'the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on', 'for', 'with',
     'without', 'unless', 'until', 'if', 'when', 'where', 'this', 'that',
