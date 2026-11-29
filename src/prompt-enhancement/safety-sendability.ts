@@ -1,6 +1,13 @@
 import { findPromptEnhancementNounPurposeFindingsV1 } from './noun-purpose-transposition.js';
 import { findPromptEnhancementInternalVocabularyLeaksV1 } from './internal-vocabulary-leak.js';
-import { findPromptEnhancementInventionViolationsV1 } from './preservation-floors.js';
+import {
+  checkPromptEnhancementPreservationFloorsV1,
+  findPromptEnhancementInventionViolationsV1,
+} from './preservation-floors.js';
+import {
+  createIntentLockReportV1,
+  type IntentLockReportV1,
+} from './intent-lock.js';
 import {
   promptEnhancementSensitiveActionClearedForTextV1,
   isPromptEnhancementTypedSensitiveActionVerdictV1,
@@ -119,6 +126,8 @@ export interface PromptEnhancementSafetyValidationResult {
   sendPolicy: PromptEnhancementSendPolicy;
   fallbackMode: PromptEnhancementFallbackMode;
   sensitiveActionFindings: readonly PromptEnhancementSensitiveActionFinding[];
+  /** Structured, local report of original-prompt requirements lost by composition. */
+  intentLockReport: IntentLockReportV1;
   failures: readonly PromptEnhancementValidationFailureV1[];
   publicDiagnostics: readonly {
     category: PromptEnhancementPublicDiagnosticCategory;
@@ -296,6 +305,29 @@ export function validatePromptEnhancementSafety(
   const generatedSpanRefIds = generatedSpanRefs(input.currentBody);
   const generatedSourceRefIds = generatedSourceRefs(input.currentBody);
   const affectedActionIds = input.actionType ? [`${input.currentBody.currentBodyId}:action:${input.actionType}`] : [];
+
+  // IntentLock reuses the existing eighteen-floor detector. The report remains
+  // available for review even when the user edits the generated text; Nexpath's
+  // owner policy still prevents content judgements from blocking those edits.
+  const intentLockReport = createIntentLockReportV1(
+    checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: input.currentBody.originalPromptText,
+      generatedBodyText,
+    }),
+  );
+  if (!suppressEditContentJudgements) {
+    for (const violation of intentLockReport.violations) {
+      failures.push(failure({
+        failureCode: `intent_lock:${violation.ruleId}`,
+        stage: 'composer_output',
+        affectedSectionIds: generatedSectionIds(input.currentBody),
+        affectedBodySpanRefs: generatedSpanRefIds,
+        affectedSourceRefIds: generatedSourceRefIds,
+        affectedActionIds,
+        publicSafeReasonCategory: 'validation_failed',
+      }));
+    }
+  }
 
   // Built ONCE, with the naming resolved from the same typed verdict the composer resolved it
   // from, then CARRIED to every site that must remove or match this exact sentence — the two
@@ -582,6 +614,7 @@ export function validatePromptEnhancementSafety(
     sendPolicy,
     fallbackMode,
     sensitiveActionFindings,
+    intentLockReport,
     failures,
     publicDiagnostics: failures.map((candidate) => ({
       category: candidate.publicSafeReasonCategory,
@@ -633,6 +666,7 @@ function originalOnlyValidationResult(
     sendPolicy: 'send_original',
     fallbackMode,
     sensitiveActionFindings,
+    intentLockReport: createIntentLockReportV1([]),
     failures: [],
     publicDiagnostics: [
       {
