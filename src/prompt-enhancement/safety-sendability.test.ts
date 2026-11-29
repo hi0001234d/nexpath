@@ -1768,3 +1768,67 @@ describe('no-invention state: a section carrying the obligation cannot name what
     expect(result.failures.map((f) => f.failureCode).some((code) => code.startsWith('no_invention_state:'))).toBe(false);
   });
 });
+
+
+describe('IntentLock preservation validation', () => {
+  it('reports and blocks generated wording that drops an explicit user requirement', () => {
+    const originalPromptText = 'do not change the public API shape';
+    const base = composedBody({ originalPromptText });
+    const currentBody = {
+      ...base,
+      text: [
+        'My original request (verbatim):',
+        originalPromptText,
+        '',
+        'Generated instruction:',
+        'Reshape the public API as needed.',
+      ].join('\\n'),
+    };
+
+    const result = validatePromptEnhancementSafety({ currentBody });
+
+    expect(result.intentLockReport.safe).toBe(false);
+    expect(result.intentLockReport.violations.map((item) => item.ruleId))
+      .toContain('do_not_statements');
+    expect(result.failures.map((item) => item.failureCode))
+      .toContain('intent_lock:do_not_statements');
+    expect(result.sendPolicy).toBe('no_send');
+  });
+
+  it('keeps reporting user-edit losses without blocking the user-authored edit', () => {
+    const originalPromptText = 'do not change the public API shape';
+    const base = composedBody({ originalPromptText });
+    const currentBody = {
+      ...base,
+      text: [
+        'My original request (verbatim):',
+        originalPromptText,
+        '',
+        'Generated instruction:',
+        'Reshape the public API as needed.',
+      ].join('\\n'),
+    };
+
+    const result = validatePromptEnhancementSafety({
+      currentBody,
+      editedBodyText: `${currentBody.text}\\n`,
+    });
+
+    expect(result.intentLockReport.violations.map((item) => item.ruleId))
+      .toContain('do_not_statements');
+    expect(result.failures.map((item) => item.failureCode))
+      .not.toContain('intent_lock:do_not_statements');
+    expect(result.sendPolicy).toBe('send_current');
+  });
+
+  it('returns an empty IntentLock report for the use-original path', () => {
+    const currentBody = composedBody();
+    const result = validatePromptEnhancementSafety({
+      currentBody,
+      actionType: 'use_original',
+    });
+
+    expect(result.intentLockReport.safe).toBe(true);
+    expect(result.intentLockReport.violations).toEqual([]);
+  });
+});
