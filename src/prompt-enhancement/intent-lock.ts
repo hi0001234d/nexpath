@@ -1,4 +1,3 @@
-
 /**
  * IntentLock — Nexpath Prompt Enhancement
  *
@@ -36,16 +35,7 @@ export type IntentLockStatusV1 =
 
 export interface IntentLockViolationV1 {
   readonly ruleId: IntentLockRuleIdV1;
-
-  /**
-   * Exact requirement text supplied by the preservation engine.
-   * Do not normalize or rewrite this value.
-   */
   readonly lostRequirement: string;
-
-  /**
-   * Original explanation supplied by the preservation engine.
-   */
   readonly explanation: string;
 }
 
@@ -60,11 +50,6 @@ export interface IntentLockReportV1 {
 /* ============================================================
  * 2. RULE REGISTRY
  * ============================================================
- *
- * Keep this list synchronized with
- * PromptEnhancementPreservationFloorIdV1.
- *
- * The imported TypeScript type remains authoritative.
  */
 
 const RULE_ORDER: readonly IntentLockRuleIdV1[] = [
@@ -109,15 +94,7 @@ interface NormalizedFinding {
  * ============================================================
  */
 
-/**
- * Normalize text only for comparisons.
- *
- * Important:
- * The displayed requirement itself is never modified.
- */
 function normalizeForComparison(value: string): string {
-  // Keep comparison case-sensitive: paths, commands, and identifiers may be
-  // case-sensitive on the target platform or in the user's toolchain.
   return value
     .normalize('NFC')
     .replace(/\r\n?/g, '\n')
@@ -126,9 +103,6 @@ function normalizeForComparison(value: string): string {
     .trim();
 }
 
-/**
- * Create a stable duplicate-detection key.
- */
 function createDeduplicationKey(
   finding: Pick<NormalizedFinding, 'ruleId' | 'lostRequirement'>,
 ): string {
@@ -146,9 +120,7 @@ function createDeduplicationKey(
 function isValidFinding(
   value: unknown,
 ): value is PromptEnhancementPreservationFloorViolationV1 {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
+  if (typeof value !== 'object' || value === null) return false;
 
   const finding = value as Record<string, unknown>;
 
@@ -162,18 +134,11 @@ function isValidFinding(
   );
 }
 
-/**
- * Invalid internal findings are treated as programming errors.
- *
- * They are never silently converted into an empty successful report.
- */
 function assertValidFindings(
   findings: unknown,
 ): asserts findings is readonly PromptEnhancementPreservationFloorViolationV1[] {
   if (!Array.isArray(findings)) {
-    throw new TypeError(
-      'IntentLock: findings must be an array.',
-    );
+    throw new TypeError('IntentLock: findings must be an array.');
   }
 
   for (let index = 0; index < findings.length; index += 1) {
@@ -193,16 +158,7 @@ function assertValidFindings(
 function normalizeFinding(
   finding: PromptEnhancementPreservationFloorViolationV1,
 ): NormalizedFinding {
-  /**
-   * Preserve exact source text.
-   *
-   * Trimming is used only to reject empty strings.
-   * It is not applied to the stored requirement or explanation.
-   */
-  const normalized: Omit<
-    NormalizedFinding,
-    'deduplicationKey'
-  > = {
+  const normalized: Omit<NormalizedFinding, 'deduplicationKey'> = {
     ruleId: finding.floorId,
     lostRequirement: finding.lostFromOriginal,
     explanation: finding.hardFailReason,
@@ -226,10 +182,7 @@ function deduplicateFindings(
   const unique: NormalizedFinding[] = [];
 
   for (const finding of findings) {
-    if (seen.has(finding.deduplicationKey)) {
-      continue;
-    }
-
+    if (seen.has(finding.deduplicationKey)) continue;
     seen.add(finding.deduplicationKey);
     unique.push(finding);
   }
@@ -246,24 +199,16 @@ function sortFindings(
   findings: readonly NormalizedFinding[],
 ): readonly NormalizedFinding[] {
   return findings
-    .map((finding, originalIndex) => ({
-      finding,
-      originalIndex,
-    }))
+    .map((finding, originalIndex) => ({ finding, originalIndex }))
     .sort((left, right) => {
-      const leftOrder =
-        RULE_ORDER_INDEX.get(left.finding.ruleId)
+      const leftOrder = RULE_ORDER_INDEX.get(left.finding.ruleId)
+        ?? Number.MAX_SAFE_INTEGER;
+      const rightOrder = RULE_ORDER_INDEX.get(right.finding.ruleId)
         ?? Number.MAX_SAFE_INTEGER;
 
-      const rightOrder =
-        RULE_ORDER_INDEX.get(right.finding.ruleId)
-        ?? Number.MAX_SAFE_INTEGER;
-
-      if (leftOrder !== rightOrder) {
-        return leftOrder - rightOrder;
-      }
-
-      return left.originalIndex - right.originalIndex;
+      return leftOrder !== rightOrder
+        ? leftOrder - rightOrder
+        : left.originalIndex - right.originalIndex;
     })
     .map(({ finding }) => finding);
 }
@@ -273,25 +218,13 @@ function sortFindings(
  * ============================================================
  */
 
-/**
- * Convert preservation-floor findings into an IntentLock report.
- *
- * Throws TypeError for malformed internal input.
- * Never returns a successful report after silently dropping data.
- */
 export function createIntentLockReportV1(
   findings: readonly PromptEnhancementPreservationFloorViolationV1[],
 ): IntentLockReportV1 {
   assertValidFindings(findings);
 
-  const normalizedFindings = findings.map(normalizeFinding);
-
-  const uniqueFindings = deduplicateFindings(
-    normalizedFindings,
-  );
-
   const orderedFindings = sortFindings(
-    uniqueFindings,
+    deduplicateFindings(findings.map(normalizeFinding)),
   );
 
   const violations: readonly IntentLockViolationV1[] =
@@ -317,9 +250,6 @@ export function createIntentLockReportV1(
  * ============================================================
  */
 
-/**
- * Check whether a particular preservation rule failed.
- */
 export function intentLockHasRuleViolationV1(
   report: IntentLockReportV1,
   ruleId: IntentLockRuleIdV1,
@@ -329,9 +259,6 @@ export function intentLockHasRuleViolationV1(
   );
 }
 
-/**
- * Return all violations for a particular rule.
- */
 export function getIntentLockViolationsByRuleV1(
   report: IntentLockReportV1,
   ruleId: IntentLockRuleIdV1,
@@ -341,9 +268,6 @@ export function getIntentLockViolationsByRuleV1(
   );
 }
 
-/**
- * Return unique failed rules in stable report order.
- */
 export function getIntentLockFailedRulesV1(
   report: IntentLockReportV1,
 ): readonly IntentLockRuleIdV1[] {
@@ -351,10 +275,7 @@ export function getIntentLockFailedRulesV1(
   const rules: IntentLockRuleIdV1[] = [];
 
   for (const violation of report.violations) {
-    if (seen.has(violation.ruleId)) {
-      continue;
-    }
-
+    if (seen.has(violation.ruleId)) continue;
     seen.add(violation.ruleId);
     rules.push(violation.ruleId);
   }
@@ -367,11 +288,6 @@ export function getIntentLockFailedRulesV1(
  * ============================================================
  */
 
-/**
- * Generate presentation-only summary text.
- *
- * This summary must never be used as a send authorization decision.
- */
 export function summarizeIntentLockReportV1(
   report: IntentLockReportV1,
 ): string {
@@ -393,15 +309,17 @@ export function summarizeIntentLockReportV1(
  */
 
 /**
- * Validate a report received across a serialization or
- * application boundary.
+ * Validate a report received across a serialization or application boundary.
+ *
+ * Besides field types and count/status consistency, this enforces the same
+ * canonical ordering and duplicate policy used by createIntentLockReportV1.
+ * A report that could not have been emitted by the canonical constructor is
+ * rejected instead of being treated as trustworthy.
  */
 export function isValidIntentLockReportV1(
   value: unknown,
 ): value is IntentLockReportV1 {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
+  if (typeof value !== 'object' || value === null) return false;
 
   const report = value as Record<string, unknown>;
 
@@ -418,35 +336,46 @@ export function isValidIntentLockReportV1(
 
   const violations = report.violations;
 
-  if (violations.length !== report.violationCount) {
-    return false;
-  }
+  if (violations.length !== report.violationCount) return false;
 
   const expectedStatus: IntentLockStatusV1 =
     report.safe ? 'safe' : 'violations_found';
 
-  if (report.status !== expectedStatus) {
-    return false;
-  }
+  if (report.status !== expectedStatus) return false;
+  if (report.safe !== (violations.length === 0)) return false;
 
-  if (report.safe !== (violations.length === 0)) {
-    return false;
-  }
+  const seen = new Set<string>();
+  let previousRuleOrder = -1;
 
-  return violations.every((value: unknown) => {
-    if (typeof value !== 'object' || value === null) {
+  for (const item of violations) {
+    if (typeof item !== 'object' || item === null) return false;
+
+    const violation = item as Record<string, unknown>;
+
+    if (
+      typeof violation.ruleId !== 'string'
+      || !RULE_ORDER_INDEX.has(violation.ruleId)
+      || typeof violation.lostRequirement !== 'string'
+      || violation.lostRequirement.trim().length === 0
+      || typeof violation.explanation !== 'string'
+      || violation.explanation.trim().length === 0
+    ) {
       return false;
     }
 
-    const violation = value as Record<string, unknown>;
+    const currentRuleOrder = RULE_ORDER_INDEX.get(violation.ruleId);
+    if (currentRuleOrder === undefined || currentRuleOrder < previousRuleOrder) {
+      return false;
+    }
+    previousRuleOrder = currentRuleOrder;
 
-    return (
-      typeof violation.ruleId === 'string'
-      && RULE_ORDER_INDEX.has(violation.ruleId)
-      && typeof violation.lostRequirement === 'string'
-      && violation.lostRequirement.trim().length > 0
-      && typeof violation.explanation === 'string'
-      && violation.explanation.trim().length > 0
-    );
-  });
+    const key = createDeduplicationKey({
+      ruleId: violation.ruleId as IntentLockRuleIdV1,
+      lostRequirement: violation.lostRequirement,
+    });
+    if (seen.has(key)) return false;
+    seen.add(key);
+  }
+
+  return true;
 }
