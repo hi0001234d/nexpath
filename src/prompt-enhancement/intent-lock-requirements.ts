@@ -66,7 +66,7 @@ const RULES: readonly {
 
 function splitClauses(text: string): readonly { text: string; start: number; end: number }[] {
   const clauses: { text: string; start: number; end: number }[] = [];
-  const expression = /[^\n.!?;]+(?:[.!?;]+|$)/g;
+  const expression = /[^!?;\n]+?(?:[!?;]+|\.(?=\s|$)|\n|$)/g;
   for (const match of text.matchAll(expression)) {
     const raw = match[0] ?? '';
     const leading = raw.search(/\S/);
