@@ -36,8 +36,9 @@ const FLOOR_MATCHERS_DIGEST = '282fcb3d4e3d81918c2c76665d2b94df1e69680b55efc2ea4
 function floorMatcherTable(): string {
   const source = readFileSync(fileURLToPath(new URL('./preservation-floors.ts', import.meta.url)), 'utf8');
   const start = source.indexOf('const FLOOR_MATCHERS');
-  const lastEntry = source.lastIndexOf("floorId: '");
-  const end = source.indexOf('\n];', lastEntry);
+  // Scope the closing delimiter to the matcher declaration. Later safety helpers
+  // also contain floorId fields, but they are not part of this pinned table.
+  const end = source.indexOf('\n];', start);
   expect(start, 'the matcher table').toBeGreaterThanOrEqual(0);
   expect(end, 'the table’s close').toBeGreaterThan(start);
   return source.slice(start, end + 3);
