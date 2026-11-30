@@ -82,3 +82,35 @@ describe('IntentLock structured requirements', () => {
       .toThrow(TypeError);
   });
 });
+
+
+describe('IntentLock structured technical identity preservation', () => {
+  it('does not case-fold a file path when reporting a requirement as preserved', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Do not change src/API.ts.',
+      'Do not change src/api.ts.',
+    );
+
+    expect(analysis.counts.preserved).toBe(0);
+    expect(analysis.counts.notFound).toBe(1);
+  });
+
+  it('keeps ordinary natural-language comparison case-insensitive', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Return the result as JSON.',
+      'return the result as json',
+    );
+
+    expect(analysis.counts.preserved).toBe(1);
+  });
+
+  it('preserves exact case for camel-case identifiers inside requirements', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Keep importCsv unchanged.',
+      'Keep importCSV unchanged.',
+    );
+
+    expect(analysis.counts.preserved).toBe(0);
+    expect(analysis.counts.notFound).toBe(1);
+  });
+});

@@ -384,3 +384,33 @@ describe('T4 — case-sensitive technical identities', () => {
     )).not.toContain('do_not_statements');
   });
 });
+
+
+describe('T4 — negative-action guard regression coverage', () => {
+  it('detects passive wording when the protected target comes before the action', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'The public API was modified during implementation.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+  });
+
+  it('does not borrow a protected target from a later sentence', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Update API documentation.\nThe public API remains unchanged.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(false);
+  });
+
+  it('does not flag passive wording that explicitly keeps the prohibited action unchanged', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'The public API was not modified during implementation.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(false);
+  });
+});

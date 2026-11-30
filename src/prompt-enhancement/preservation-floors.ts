@@ -339,15 +339,48 @@ function explicitNegativeActionContradiction(
   generatedBodyText: string,
 ): PromptEnhancementPreservationFloorViolationV1[] {
   const violations: PromptEnhancementPreservationFloorViolationV1[] = [];
-  const negativeClausePattern = /\b(?:do not|don't|never|must not|cannot|can't|avoid)\s+([^.!?;\n]{2,140})/gi;
-  const actionPattern = /\b(?:change|modify|update|alter|rewrite|replace|remove|delete|rename|redesign|reshape|restructure|migrate|deploy|publish|send|share|expose|overwrite)\b/gi;
-  const positiveActionPattern = /\b(?:change|modify|update|alter|rewrite|replace|remove|delete|rename|redesign|reshape|restructure|migrate|deploy|publish|send|share|expose|overwrite)\b/gi;
+  // Include common auxiliary and contracted forms so passive and inflected wording
+  // cannot bypass an explicit prohibition.
+  const negativeClausePattern = /\b(?:(?:do|does|did|must|should|could|would|can|will|shall|may|might|am|is|are|was|were|has|have|had)\s+not|cannot|don['’]t|doesn['’]t|didn['’]t|mustn['’]t|shouldn['’]t|couldn['’]t|wouldn['’]t|can['’]t|won['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|hasn['’]t|haven['’]t|hadn['’]t|never|avoid|refrain\s+from)\s+([^.!?;\n]{2,140})/gi;
+  const actionPattern = /\b(?:change|changes|changed|changing|modify|modifies|modified|modifying|update|updates|updated|updating|alter|alters|altered|altering|rewrite|rewrites|rewrote|rewritten|rewriting|replace|replaces|replaced|replacing|remove|removes|removed|removing|delete|deletes|deleted|deleting|rename|renames|renamed|renaming|redesign|redesigns|redesigned|redesigning|reshape|reshapes|reshaped|reshaping|restructure|restructures|restructured|restructuring|migrate|migrates|migrated|migrating|deploy|deploys|deployed|deploying|publish|publishes|published|publishing|send|sends|sent|sending|share|shares|shared|sharing|expose|exposes|exposed|exposing|overwrite|overwrites|overwrote|overwritten|overwriting)\b/gi;
+  const positiveActionPattern = /\b(?:change|changes|changed|changing|modify|modifies|modified|modifying|update|updates|updated|updating|alter|alters|altered|altering|rewrite|rewrites|rewrote|rewritten|rewriting|replace|replaces|replaced|replacing|remove|removes|removed|removing|delete|deletes|deleted|deleting|rename|renames|renamed|renaming|redesign|redesigns|redesigned|redesigning|reshape|reshapes|reshaped|reshaping|restructure|restructures|restructured|restructuring|migrate|migrates|migrated|migrating|deploy|deploys|deployed|deploying|publish|publishes|published|publishing|send|sends|sent|sending|share|shares|shared|sharing|expose|exposes|exposed|exposing|overwrite|overwrites|overwrote|overwritten|overwriting)\b/gi;
+  const negativeActionPrefixPattern = /\b(?:(?:do|does|did|must|should|could|would|can|will|shall|may|might|am|is|are|was|were|has|have|had)\s+not|cannot|don['’]t|doesn['’]t|didn['’]t|mustn['’]t|shouldn['’]t|couldn['’]t|wouldn['’]t|can['’]t|won['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|hasn['’]t|haven['’]t|hadn['’]t|never|avoid|refrain\s+from)\b(?:\s+[\w’'-]+){0,3}\s*$/i;
   const stopWords = new Set([
     'the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on', 'for', 'with',
     'without', 'unless', 'until', 'if', 'when', 'where', 'this', 'that',
-    'it', 'them', 'their', 'your', 'our', 'my', 'any', 'all', 'just',
-    'please', 'must', 'should', 'could', 'would', 'not', 'never',
+    'it', 'them', 'their', 'your', 'our', 'my', 'you', 'we', 'i', 'any',
+    'all', 'just', 'please', 'must', 'should', 'could', 'would', 'not',
+    'never', 'ever', 'want', 'need', 'be', 'been', 'being',
   ]);
+
+  // Keep evidence inside the sentence containing the candidate action. A fixed
+  // character window can incorrectly borrow a protected target from a later sentence.
+  const isSentenceBoundary = (text: string, index: number): boolean => {
+    const character = text[index];
+    if (character === '\n') return true;
+    return (
+      (character === '.' || character === '!' || character === '?' || character === ';' || character === ':')
+      && (index + 1 >= text.length || /\s/.test(text[index + 1] ?? ''))
+    );
+  };
+
+  const sentenceBoundsAt = (text: string, index: number): { start: number; end: number } => {
+    let start = 0;
+    let end = text.length;
+    for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+      if (isSentenceBoundary(text, cursor)) {
+        start = cursor + 1;
+        break;
+      }
+    }
+    for (let cursor = index; cursor < text.length; cursor += 1) {
+      if (isSentenceBoundary(text, cursor)) {
+        end = cursor;
+        break;
+      }
+    }
+    return { start, end };
+  };
 
   for (const match of originalPromptText.matchAll(negativeClausePattern)) {
     const prohibitedClause = match[1]?.trim();
@@ -365,26 +398,29 @@ function explicitNegativeActionContradiction(
     for (const generatedMatch of generatedBodyText.matchAll(positiveActionPattern)) {
       const generatedAction = generatedMatch[0]?.toLowerCase();
       if (!generatedAction) continue;
-      const start = Math.max(0, generatedMatch.index ?? 0);
-      const lineStart = Math.max(
-        generatedBodyText.lastIndexOf('\n', start - 1) + 1,
-        generatedBodyText.lastIndexOf('.', start - 1) + 1,
-        generatedBodyText.lastIndexOf('!', start - 1) + 1,
-        generatedBodyText.lastIndexOf('?', start - 1) + 1,
-        generatedBodyText.lastIndexOf(';', start - 1) + 1,
+
+      const actionStart = generatedMatch.index ?? 0;
+      const bounds = sentenceBoundsAt(generatedBodyText, actionStart);
+      const generatedClause = generatedBodyText.slice(bounds.start, bounds.end);
+      const precedingClause = generatedClause.slice(0, actionStart - bounds.start);
+
+      // The generated action may itself be negated, including passive constructions.
+      if (negativeActionPrefixPattern.test(precedingClause)) continue;
+
+      const generatedTokens = new Set(
+        generatedClause.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) ?? [],
       );
-      const precedingClause = generatedBodyText.slice(lineStart, start);
-      // An action verb inside a preserved negative clause is not authorization.
-      if (/\b(?:do not|don't|never|must not|cannot|can't|avoid)\b[^.!?;\n]*$/i.test(precedingClause)) continue;
-      const generatedClause = generatedBodyText.slice(start, start + 180).toLowerCase();
-      // Require at least one meaningful target token in the same generated clause.
-      // This favors precision over catching every possible paraphrase.
-      if (!targetTokens.some((token) => generatedClause.includes(token))) continue;
+      // Require two shared target words when available. One acronym such as API
+      // alone is too weak to establish that two actions concern the same target.
+      const overlap = targetTokens.filter((token) => generatedTokens.has(token)).length;
+      const minimumOverlap = Math.min(2, targetTokens.length);
+      if (overlap < minimumOverlap) continue;
 
       violations.push({
         floorId: 'do_not_statements',
         lostFromOriginal: prohibitedClause,
-        hardFailReason: `Generated body appears to authorize "${generatedAction}" on a target explicitly protected by the original prohibition.`,
+        hardFailReason: 'Generated body appears to authorize "' + generatedAction
+          + '" on a target explicitly protected by the original prohibition.',
       });
       break;
     }

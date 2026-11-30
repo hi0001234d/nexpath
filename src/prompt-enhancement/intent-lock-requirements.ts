@@ -89,6 +89,18 @@ function normalize(value: string): string {
   return value.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
+function exactTechnicalIdentitiesPreserved(requirementText: string, generatedText: string): boolean {
+  const patterns = [
+    /(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+/g,
+    /https?:\/\/[^\s<>"']+/gi,
+    /\b(?:feature|fix|release|hotfix|chore|origin)\/[\w.-]+/gi,
+    /\b[A-Z][A-Z0-9]+-\d+\b/g,
+    /\b[a-z][a-zA-Z0-9]*[A-Z][A-Za-z0-9]*\b/g,
+    /\b[A-Z][a-z]+(?:[A-Z][A-Za-z0-9]*)+\b/g,
+  ];
+  const identities = new Set(patterns.flatMap((pattern) => requirementText.match(pattern) ?? []));
+  return [...identities].every((identity) => generatedText.includes(identity));
+}
 /**
  * Extract explicit, independently reviewable requirements with source offsets.
  * This is a deterministic candidate extractor, not an interpretation oracle.
@@ -129,7 +141,8 @@ export function analyzeIntentRequirementsV1(
   const findings: IntentRequirementFindingV1[] = requirements.map((requirement) => {
     const normalizedRequirement = normalize(requirement.text);
     const preserved = normalizedRequirement.length > 0
-      && normalizedGenerated.includes(normalizedRequirement);
+      && normalizedGenerated.includes(normalizedRequirement)
+      && exactTechnicalIdentitiesPreserved(requirement.text, generatedText);
 
     return {
       requirement,

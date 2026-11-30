@@ -149,3 +149,37 @@ describe('IntentLock semantic comparison', () => {
     expect(result.findings[0]?.assessmentSource).toBe('fallback');
   });
 });
+
+
+describe('IntentLock semantic evaluator malformed-batch handling', () => {
+  it('fails closed when a malformed row is mixed with an otherwise valid assessment', async () => {
+    const generated = 'Provide a machine-readable JSON response.';
+    const result = await compareIntentRequirementsSemanticallyV1(
+      'Return the result as JSON.',
+      generated,
+      async ({ requirements }) => [
+        null,
+        {
+          requirementId: requirements[0]!.id,
+          verdict: 'equivalent',
+          confidence: 0.99,
+          evidenceStart: 0,
+          evidenceEnd: generated.length,
+        },
+      ],
+    );
+
+    expect(result.findings[0]).toMatchObject({
+      status: 'needs_review',
+      verdict: null,
+      evidence: null,
+      assessmentSource: 'fallback',
+    });
+    expect(result.counts).toMatchObject({
+      preserved: 0,
+      notPreserved: 0,
+      needsReview: 1,
+      evaluated: 0,
+    });
+  });
+});

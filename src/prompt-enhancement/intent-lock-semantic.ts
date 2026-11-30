@@ -187,8 +187,11 @@ export async function compareIntentRequirementsSemanticallyV1(
       } else {
         const seen = new Set<string>();
         for (const rawAssessment of rawAssessments) {
+          // A partially malformed response is not a trustworthy batch. Do not
+          // silently skip invalid rows while accepting other evaluator decisions.
           if (!isRecord(rawAssessment) || typeof rawAssessment.requirementId !== 'string') {
-            continue;
+            evaluatorFailed = true;
+            break;
           }
 
           const id = rawAssessment.requirementId;
@@ -199,7 +202,11 @@ export async function compareIntentRequirementsSemanticallyV1(
           seen.add(id);
 
           const assessment = validateAssessment(rawAssessment, requirementIds, generatedText);
-          if (assessment) acceptedAssessments.set(id, assessment);
+          if (!assessment) {
+            evaluatorFailed = true;
+            break;
+          }
+          acceptedAssessments.set(id, assessment);
         }
       }
     } catch {
