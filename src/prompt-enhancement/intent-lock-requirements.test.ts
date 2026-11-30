@@ -51,7 +51,7 @@ describe('IntentLock structured requirements', () => {
       needsReview: 0,
     });
     expect(analysis.findings[0]?.status).toBe('preserved');
-    expect(analysis.findings[0]?.evidence).toBe('Do not change src/API.ts.');
+    expect(analysis.findings[0]?.evidence).toBe('Do not change src/API.ts');
     expect(analysis.findings[1]?.status).toBe('not_found');
     expect(analysis.findings[1]?.explanation).toContain('not proof of contradiction');
   });
