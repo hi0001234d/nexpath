@@ -89,6 +89,21 @@ function normalize(value: string): string {
   return value.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
+function findNormalizedPhraseEvidence(requirementText: string, generatedText: string): string | null {
+  const tokens = normalize(requirementText).split(' ').filter(Boolean);
+  if (tokens.length === 0) return null;
+
+  // Only normalized letter/number tokens enter this expression. Separators may
+  // differ (spaces, punctuation, paths), but the returned evidence is source text.
+  const expression = new RegExp(
+    '(^|[^\\p{L}\\p{N}])('
+      + tokens.join('[^\\p{L}\\p{N}]+')
+      + ')(?=$|[^\\p{L}\\p{N}])',
+    'iu',
+  );
+  return expression.exec(generatedText)?.[2] ?? null;
+}
+
 function exactTechnicalIdentitiesPreserved(requirementText: string, generatedText: string): boolean {
   const patterns = [
     /(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+/g,
@@ -140,16 +155,20 @@ export function analyzeIntentRequirementsV1(
   const normalizedGenerated = normalize(generatedText);
   const findings: IntentRequirementFindingV1[] = requirements.map((requirement) => {
     const normalizedRequirement = normalize(requirement.text);
-    const preserved = normalizedRequirement.length > 0
-      && normalizedGenerated.includes(normalizedRequirement)
-      && exactTechnicalIdentitiesPreserved(requirement.text, generatedText);
+    const phrasePreserved = normalizedRequirement.length > 0
+      && (' ' + normalizedGenerated + ' ').includes(' ' + normalizedRequirement + ' ');
+    const evidence = phrasePreserved
+      && exactTechnicalIdentitiesPreserved(requirement.text, generatedText)
+      ? findNormalizedPhraseEvidence(requirement.text, generatedText)
+      : null;
+    const preserved = evidence !== null;
 
     return {
       requirement,
       status: preserved
         ? 'preserved'
         : requirement.confidence === 'high' ? 'not_found' : 'needs_review',
-      evidence: preserved ? requirement.text : null,
+      evidence,
       explanation: preserved
         ? 'The original requirement text is present in the generated text.'
         : requirement.confidence === 'high'

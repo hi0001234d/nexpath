@@ -51,6 +51,7 @@ describe('IntentLock structured requirements', () => {
       needsReview: 0,
     });
     expect(analysis.findings[0]?.status).toBe('preserved');
+    expect(analysis.findings[0]?.evidence).toBe('Do not change src/API.ts.');
     expect(analysis.findings[1]?.status).toBe('not_found');
     expect(analysis.findings[1]?.explanation).toContain('not proof of contradiction');
   });
@@ -111,6 +112,29 @@ describe('IntentLock structured technical identity preservation', () => {
     );
 
     expect(analysis.counts.preserved).toBe(0);
+    expect(analysis.counts.needsReview).toBe(1);
+  });
+});
+
+
+describe('IntentLock phrase evidence precision', () => {
+  it('does not match a required phrase as a substring inside a different word', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Do not change the API.',
+      'Undo not change the API.',
+    );
+
+    expect(analysis.counts.preserved).toBe(0);
     expect(analysis.counts.notFound).toBe(1);
+  });
+
+  it('returns the actual generated wording as evidence', () => {
+    const generated = 'return the result as json';
+    const analysis = analyzeIntentRequirementsV1(
+      'Return the result as JSON.',
+      generated,
+    );
+
+    expect(analysis.findings[0]?.evidence).toBe(generated);
   });
 });
