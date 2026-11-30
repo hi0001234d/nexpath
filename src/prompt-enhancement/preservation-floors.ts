@@ -292,16 +292,41 @@ export interface PromptEnhancementInventionViolationV1 {
   hardFailReason: string;
 }
 
+const CASE_SENSITIVE_CONSUMER_MATCHERS = FLOOR_MATCHERS.filter((matcher) =>
+  CASE_SENSITIVE_FLOOR_IDS.has(matcher.floorId),
+);
+
+function isCaseSensitiveFloorExtract(item: string): boolean {
+  return CASE_SENSITIVE_CONSUMER_MATCHERS.some((matcher) =>
+    matcher.extract(item).includes(item),
+  );
+}
+
 export function findPromptEnhancementInventionViolationsV1(input: {
   sectionText: string;
   allowedTexts: readonly string[];
 }): readonly PromptEnhancementInventionViolationV1[] {
+  // Ordinary names and prose keep the historical case-insensitive allowance.
   const allowedLower = input.allowedTexts.join('\n').toLowerCase();
+
+  // Technical identities are compared as complete, exact extracted values. A lowercase
+  // substring check would incorrectly allow src/API.ts to be rewritten as src/api.ts.
+  const allowedCaseSensitiveItems = new Set(
+    CASE_SENSITIVE_CONSUMER_MATCHERS.flatMap((matcher) =>
+      input.allowedTexts.flatMap((text) => matcher.extract(text)),
+    ),
+  );
+
   const violations: PromptEnhancementInventionViolationV1[] = [];
   const reported = new Set<string>();
   const report = (item: string): void => {
-    const key = item.toLowerCase();
-    if (reported.has(key) || allowedLower.includes(key)) return;
+    const caseSensitive = isCaseSensitiveFloorExtract(item);
+    const key = caseSensitive ? item : item.toLowerCase();
+    const allowed = caseSensitive
+      ? allowedCaseSensitiveItems.has(item)
+      : allowedLower.includes(item.toLowerCase());
+
+    if (reported.has(key) || allowed) return;
     reported.add(key);
     violations.push({
       item,

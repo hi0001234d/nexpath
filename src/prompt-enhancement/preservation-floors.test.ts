@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PROMPT_ENHANCEMENT_PRESERVATION_FLOOR_IDS_V1,
   checkPromptEnhancementPreservationFloorsV1,
+  findPromptEnhancementInventionViolationsV1,
   type PromptEnhancementPreservationFloorIdV1,
 } from './preservation-floors.js';
 import {
@@ -412,5 +413,36 @@ describe('T4 — negative-action guard regression coverage', () => {
     });
 
     expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(false);
+  });
+});
+
+
+describe('no-invention gate — case-sensitive technical identities', () => {
+  it('rejects a file path whose casing differs from the supplied path', () => {
+    const violations = findPromptEnhancementInventionViolationsV1({
+      sectionText: 'Inspect src/api.ts before changing the parser.',
+      allowedTexts: ['The original file is src/API.ts.'],
+    });
+
+    expect(violations.map((item) => item.item)).toContain('src/api.ts');
+  });
+
+  it('does not collapse two technical paths that differ only by case', () => {
+    const violations = findPromptEnhancementInventionViolationsV1({
+      sectionText: 'Compare src/API.ts with src/api.ts.',
+      allowedTexts: [],
+    });
+
+    expect(violations.map((item) => item.item)).toContain('src/API.ts');
+    expect(violations.map((item) => item.item)).toContain('src/api.ts');
+  });
+
+  it('allows an exact technical identity already supplied by the user', () => {
+    const violations = findPromptEnhancementInventionViolationsV1({
+      sectionText: 'Inspect src/API.ts before changing the parser.',
+      allowedTexts: ['The original file is src/API.ts.'],
+    });
+
+    expect(violations.map((item) => item.item)).not.toContain('src/API.ts');
   });
 });
