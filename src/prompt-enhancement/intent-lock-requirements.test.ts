@@ -237,7 +237,7 @@ describe('IntentLock evidence matching — semantic controls and sentence bounda
     );
 
     expect(analysis.counts.preserved).toBe(0);
-    expect(analysis.counts.notFound).toBe(1);
+    expect(analysis.counts.needsReview).toBe(1);
   });
 
   it('does not treat a leading negation as preservation', () => {
