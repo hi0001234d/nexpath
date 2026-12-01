@@ -250,6 +250,16 @@ describe('IntentLock evidence matching — semantic controls and sentence bounda
     expect(analysis.counts.needsReview).toBe(1);
   });
 
+  it('does not treat a contracted leading negation as preservation', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Ensure backward compatibility remains intact.',
+      "Don't ensure backward compatibility remains intact.",
+    );
+
+    expect(analysis.counts.preserved).toBe(0);
+    expect(analysis.counts.needsReview).toBe(1);
+  });
+
   it('allows harmless inserted wording while preserving the same control words', () => {
     const analysis = analyzeIntentRequirementsV1(
       'Do not change src/API.ts.',

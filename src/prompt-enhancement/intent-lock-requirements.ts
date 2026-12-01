@@ -157,7 +157,7 @@ interface WordToken {
 
 function wordTokens(text: string): readonly WordToken[] {
   const tokens: WordToken[] = [];
-  const expression = /[\p{L}\p{N}_]+/gu;
+  const expression = /[\p{L}\p{N}_]+(?:['’][\p{L}\p{N}_]+)?/gu;
 
   for (const match of text.matchAll(expression)) {
     const value = match[0];
