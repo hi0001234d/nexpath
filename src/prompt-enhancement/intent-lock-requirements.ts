@@ -184,7 +184,9 @@ const REQUIREMENT_CONTROL_TOKENS: ReadonlySet<string> = new Set([
 ]);
 
 function hasSentenceBoundaryBetween(text: string, leftEnd: number, rightStart: number): boolean {
-  return /(?:[!?;](?=\s|$)|\.(?=\s|$)|\r?\n)/u.test(text.slice(leftEnd, rightStart));
+  // Include the first character of the right token so a dot inside an
+  // identifier or URL (API.ts, example.test) is not mistaken for sentence end.
+  return /(?:[!?;](?=\s|$)|\.(?=\s|$)|\r?\n)/u.test(text.slice(leftEnd, rightStart + 1));
 }
 
 /**
