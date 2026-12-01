@@ -171,7 +171,7 @@ describe('IntentLock evidence matching — inserted wording and technical identi
     );
 
     expect(analysis.counts.preserved).toBe(1);
-    expect(analysis.findings[0]?.evidence).toBe('Return the result as machine-readable structured JSON');
+    expect(analysis.findings[0]?.evidence).toBe('Return the result as formatted structured JSON');
   });
 
   it('does not accept reordered requirement words as preserved', () => {
