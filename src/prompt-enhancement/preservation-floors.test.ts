@@ -446,3 +446,45 @@ describe('no-invention gate — case-sensitive technical identities', () => {
     expect(violations.map((item) => item.item)).not.toContain('src/API.ts');
   });
 });
+
+describe('IntentLock negative-action guard — local action and target matching', () => {
+  it('does not borrow a protected target from distant documentation context', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Update documentation about the public API while keeping the API unchanged.',
+    });
+
+    expect(violations.some((item) =>
+      item.floorId === 'do_not_statements'
+      && item.hardFailReason.includes('explicitly protected'),
+    )).toBe(false);
+  });
+
+  it('recognizes additional direct actions such as touching, editing, and executing', () => {
+    const touch = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not touch src/API.ts.',
+      generatedBodyText: 'Edit src/API.ts to fix the issue.',
+    });
+    const execute = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not run migrations.',
+      generatedBodyText: 'Execute the migrations now.',
+    });
+
+    expect(touch.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+    expect(execute.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+  });
+
+  it('recognizes without and not-allowed-to prohibitions', () => {
+    const without = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Implement this without changing the public API.',
+      generatedBodyText: 'Modify the public API to support the feature.',
+    });
+    const notAllowed = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'You are not allowed to deploy the API.',
+      generatedBodyText: 'Deploy the API now.',
+    });
+
+    expect(without.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+    expect(notAllowed.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+  });
+});

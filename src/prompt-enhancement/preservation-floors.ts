@@ -366,10 +366,10 @@ function explicitNegativeActionContradiction(
   const violations: PromptEnhancementPreservationFloorViolationV1[] = [];
   // Include common auxiliary and contracted forms so passive and inflected wording
   // cannot bypass an explicit prohibition.
-  const negativeClausePattern = /\b(?:(?:do|does|did|must|should|could|would|can|will|shall|may|might|am|is|are|was|were|has|have|had)\s+not|cannot|don['’]t|doesn['’]t|didn['’]t|mustn['’]t|shouldn['’]t|couldn['’]t|wouldn['’]t|can['’]t|won['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|hasn['’]t|haven['’]t|hadn['’]t|never|avoid|refrain\s+from)\s+([^.!?;\n]{2,140})/gi;
-  const actionPattern = /\b(?:change|changes|changed|changing|modify|modifies|modified|modifying|update|updates|updated|updating|alter|alters|altered|altering|rewrite|rewrites|rewrote|rewritten|rewriting|replace|replaces|replaced|replacing|remove|removes|removed|removing|delete|deletes|deleted|deleting|rename|renames|renamed|renaming|redesign|redesigns|redesigned|redesigning|reshape|reshapes|reshaped|reshaping|restructure|restructures|restructured|restructuring|migrate|migrates|migrated|migrating|deploy|deploys|deployed|deploying|publish|publishes|published|publishing|send|sends|sent|sending|share|shares|shared|sharing|expose|exposes|exposed|exposing|overwrite|overwrites|overwrote|overwritten|overwriting)\b/gi;
-  const positiveActionPattern = /\b(?:change|changes|changed|changing|modify|modifies|modified|modifying|update|updates|updated|updating|alter|alters|altered|altering|rewrite|rewrites|rewrote|rewritten|rewriting|replace|replaces|replaced|replacing|remove|removes|removed|removing|delete|deletes|deleted|deleting|rename|renames|renamed|renaming|redesign|redesigns|redesigned|redesigning|reshape|reshapes|reshaped|reshaping|restructure|restructures|restructured|restructuring|migrate|migrates|migrated|migrating|deploy|deploys|deployed|deploying|publish|publishes|published|publishing|send|sends|sent|sending|share|shares|shared|sharing|expose|exposes|exposed|exposing|overwrite|overwrites|overwrote|overwritten|overwriting)\b/gi;
-  const negativeActionPrefixPattern = /\b(?:(?:do|does|did|must|should|could|would|can|will|shall|may|might|am|is|are|was|were|has|have|had)\s+not|cannot|don['’]t|doesn['’]t|didn['’]t|mustn['’]t|shouldn['’]t|couldn['’]t|wouldn['’]t|can['’]t|won['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|hasn['’]t|haven['’]t|hadn['’]t|never|avoid|refrain\s+from)\b(?:\s+[\w’'-]+){0,3}\s*$/i;
+  const negativeClausePattern = /\b(?:(?:do|does|did|must|should|could|would|can|will|shall|may|might|am|is|are|was|were|has|have|had)\s+not|cannot|don['’]t|doesn['’]t|didn['’]t|mustn['’]t|shouldn['’]t|couldn['’]t|wouldn['’]t|can['’]t|won['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|hasn['’]t|haven['’]t|hadn['’]t|never|avoid|refrain\s+from|without|(?:is|are|was|were)\s+not\s+allowed\s+to)\s+([^.!?;\n]{2,140})/gi;
+  const actionPattern = /\b(?:change|changes|changed|changing|modify|modifies|modified|modifying|update|updates|updated|updating|alter|alters|altered|altering|rewrite|rewrites|rewrote|rewritten|rewriting|replace|replaces|replaced|replacing|remove|removes|removed|removing|delete|deletes|deleted|deleting|rename|renames|renamed|renaming|redesign|redesigns|redesigned|redesigning|reshape|reshapes|reshaped|reshaping|restructure|restructures|restructured|restructuring|migrate|migrates|migrated|migrating|deploy|deploys|deployed|deploying|publish|publishes|published|publishing|send|sends|sent|sending|share|shares|shared|sharing|expose|exposes|exposed|exposing|overwrite|overwrites|overwrote|overwritten|overwriting|touch|touches|touched|touching|edit|edits|edited|editing|patch|patches|patched|patching|commit|commits|committed|committing|merge|merges|merged|merging|push|pushes|pushed|pushing|run|runs|ran|running|execute|executes|executed|executing|start|starts|started|starting|stop|stops|stopped|stopping|add|adds|added|adding|create|creates|created|creating|grant|grants|granted|granting|revoke|revokes|revoked|revoking|install|installs|installed|installing|uninstall|uninstalls|uninstalled|uninstalling|enable|enables|enabled|enabling|disable|disables|disabled|disabling|activate|activates|activated|activating|deactivate|deactivates|deactivated|deactivating)\b/gi;
+  const positiveActionPattern = /\b(?:change|changes|changed|changing|modify|modifies|modified|modifying|update|updates|updated|updating|alter|alters|altered|altering|rewrite|rewrites|rewrote|rewritten|rewriting|replace|replaces|replaced|replacing|remove|removes|removed|removing|delete|deletes|deleted|deleting|rename|renames|renamed|renaming|redesign|redesigns|redesigned|redesigning|reshape|reshapes|reshaped|reshaping|restructure|restructures|restructured|restructuring|migrate|migrates|migrated|migrating|deploy|deploys|deployed|deploying|publish|publishes|published|publishing|send|sends|sent|sending|share|shares|shared|sharing|expose|exposes|exposed|exposing|overwrite|overwrites|overwrote|overwritten|overwriting|touch|touches|touched|touching|edit|edits|edited|editing|patch|patches|patched|patching|commit|commits|committed|committing|merge|merges|merged|merging|push|pushes|pushed|pushing|run|runs|ran|running|execute|executes|executed|executing|start|starts|started|starting|stop|stops|stopped|stopping|add|adds|added|adding|create|creates|created|creating|grant|grants|granted|granting|revoke|revokes|revoked|revoking|install|installs|installed|installing|uninstall|uninstalls|uninstalled|uninstalling|enable|enables|enabled|enabling|disable|disables|disabled|disabling|activate|activates|activated|activating|deactivate|deactivates|deactivated|deactivating)\b/gi;
+  const negativeActionPrefixPattern = /\b(?:(?:do|does|did|must|should|could|would|can|will|shall|may|might|am|is|are|was|were|has|have|had)\s+not|cannot|don['’]t|doesn['’]t|didn['’]t|mustn['’]t|shouldn['’]t|couldn['’]t|wouldn['’]t|can['’]t|won['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|hasn['’]t|haven['’]t|hadn['’]t|never|avoid|refrain\s+from|without|(?:is|are|was|were)\s+not\s+allowed\s+to)\b(?:\s+[\w’'-]+){0,3}\s*$/i;
   const stopWords = new Set([
     'the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on', 'for', 'with',
     'without', 'unless', 'until', 'if', 'when', 'where', 'this', 'that',
@@ -432,12 +432,27 @@ function explicitNegativeActionContradiction(
       // The generated action may itself be negated, including passive constructions.
       if (negativeActionPrefixPattern.test(precedingClause)) continue;
 
-      const generatedTokens = new Set(
-        generatedClause.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) ?? [],
+      // Match the protected target near this specific action, not anywhere in
+      // the sentence. Sentence-wide token overlap could borrow "public API" from
+      // an unrelated clause and incorrectly block harmless documentation work.
+      const localTokens = [...generatedClause.matchAll(/[a-z][a-z0-9_-]{2,}/gi)]
+        .map((token) => ({ value: token[0]!.toLowerCase(), index: token.index ?? 0 }));
+      const actionTokenIndex = localTokens.findIndex((token) =>
+        token.index === actionStart - bounds.start && token.value === generatedAction,
       );
-      // Require two shared target words when available. One acronym such as API
-      // alone is too weak to establish that two actions concern the same target.
-      const overlap = targetTokens.filter((token) => generatedTokens.has(token)).length;
+      if (actionTokenIndex < 0) continue;
+
+      const beforeTokens = new Set(
+        localTokens.slice(Math.max(0, actionTokenIndex - 5), actionTokenIndex).map((token) => token.value),
+      );
+      const afterTokens = new Set(
+        localTokens.slice(actionTokenIndex + 1, actionTokenIndex + 5).map((token) => token.value),
+      );
+      const beforeOverlap = targetTokens.filter((token) => beforeTokens.has(token)).length;
+      const afterOverlap = targetTokens.filter((token) => afterTokens.has(token)).length;
+      const overlap = Math.max(beforeOverlap, afterOverlap);
+      // Require the complete two-word target when available, and require it to
+      // occur close to the action. One acronym such as API alone is too weak.
       const minimumOverlap = Math.min(2, targetTokens.length);
       if (overlap < minimumOverlap) continue;
 

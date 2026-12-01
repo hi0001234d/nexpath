@@ -138,3 +138,72 @@ describe('IntentLock phrase evidence precision', () => {
     expect(analysis.findings[0]?.evidence).toBe(generated);
   });
 });
+
+describe('IntentLock requirement extraction — compound instructions', () => {
+  it('splits independent requirements joined in the same sentence and preserves source offsets', () => {
+    const prompt = 'Do not change src/API.ts and run the tests, and return the result as JSON.';
+    const requirements = extractIntentRequirementsV1(prompt);
+
+    expect(requirements.map((item) => item.kind)).toEqual([
+      'must_not',
+      'verification',
+      'output_format',
+    ]);
+    for (const item of requirements) {
+      expect(prompt.slice(item.start, item.end)).toBe(item.text);
+    }
+  });
+
+  it('does not split ordinary prose when the next clause has no requirement marker', () => {
+    const requirements = extractIntentRequirementsV1(
+      'Make the landing page faster and improve the layout.',
+    );
+
+    expect(requirements).toEqual([]);
+  });
+});
+
+describe('IntentLock evidence matching — inserted wording and technical identities', () => {
+  it('accepts a close ordered wording match with up to two inserted words', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Return the result as JSON.',
+      'Return the result as formatted structured JSON.',
+    );
+
+    expect(analysis.counts.preserved).toBe(1);
+    expect(analysis.findings[0]?.evidence).toBe('Return the result as machine-readable structured JSON');
+  });
+
+  it('does not accept reordered requirement words as preserved', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Do not change src/API.ts.',
+      'Change src/API.ts, but do not.',
+    );
+
+    expect(analysis.counts.preserved).toBe(0);
+  });
+
+  it('preserves numbered and project issue identifiers exactly', () => {
+    const original = 'Make sure PROJ-4821 and #317 remain unchanged.';
+    const preserved = analyzeIntentRequirementsV1(
+      original,
+      'Make sure PROJ-4821 and #317 remain unchanged.',
+    );
+    const changed = analyzeIntentRequirementsV1(
+      original,
+      'Make sure PROJ-4821 and #318 remain unchanged.',
+    );
+
+    expect(preserved.counts.preserved).toBe(1);
+    expect(changed.counts.preserved).toBe(0);
+  });
+
+  it('treats terminal sentence punctuation as outside a URL identity', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Make sure to check https://example.test/RunBook.',
+      'Make sure to check https://example.test/RunBook',
+    );
+
+    expect(analysis.counts.preserved).toBe(1);
+  });
+});

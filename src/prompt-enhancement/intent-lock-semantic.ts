@@ -177,8 +177,14 @@ export async function compareIntentRequirementsSemanticallyV1(
     const requirementIds = new Set(unresolved.map((finding) => finding.requirement.id));
 
     try {
+      // The evaluator is an untrusted integration boundary. Pass frozen defensive
+      // copies so provider code cannot mutate the requirement objects later returned
+      // in the report, even when it ignores the TypeScript readonly annotations.
+      const evaluatorRequirements = Object.freeze(
+        unresolved.map((finding) => Object.freeze({ ...finding.requirement })),
+      );
       const rawAssessments = await evaluate({
-        requirements: unresolved.map((finding) => finding.requirement),
+        requirements: evaluatorRequirements,
         generatedText,
       });
 

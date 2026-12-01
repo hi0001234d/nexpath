@@ -183,3 +183,31 @@ describe('IntentLock semantic evaluator malformed-batch handling', () => {
     });
   });
 });
+
+describe('IntentLock semantic evaluator input isolation', () => {
+  it('does not let an evaluator mutate requirement data returned in the report', async () => {
+    const original = 'Do not change src/API.ts.';
+    const generated = 'Keep src/API.ts unchanged.';
+    const result = await compareIntentRequirementsSemanticallyV1(
+      original,
+      generated,
+      async ({ requirements }) => {
+        try {
+          (requirements as unknown as { text: string }[])[0]!.text = 'tampered requirement';
+        } catch {
+          // Frozen defensive copies may reject mutation in strict mode.
+        }
+        return [{
+          requirementId: requirements[0]!.id,
+          verdict: 'equivalent',
+          confidence: 0.99,
+          evidenceStart: 0,
+          evidenceEnd: generated.length,
+        }];
+      },
+    );
+
+    expect(result.findings[0]?.requirement.text).toBe(original);
+    expect(result.findings[0]?.status).toBe('preserved');
+  });
+});

@@ -1,9 +1,9 @@
 /**
  * IntentLock structured requirement analysis.
  *
- * This module adds deterministic, evidence-backed requirement records without
- * pretending that lexical matching is full semantic understanding. It is
- * intentionally additive: callers can adopt it without changing v1 reports.
+ * Deterministic, evidence-backed candidate extraction. This module intentionally
+ * distinguishes visible wording evidence from semantic equivalence: it never
+ * treats a missing phrase as proof of a contradiction.
  */
 
 export type IntentRequirementKindV1 =
@@ -54,27 +54,91 @@ const RULES: readonly {
   pattern: RegExp;
   confidence: 'high' | 'medium';
 }[] = [
-  { kind: 'permission', pattern: /\b(?:ask (?:me )?before|ask first|with (?:my|the user's) permission|do not deploy|read[- ]only|approval required)\b/i, confidence: 'high' },
-  { kind: 'must_not', pattern: /\b(?:do not|don't|never|must not|mustn't|avoid)\b/i, confidence: 'high' },
-  { kind: 'output_format', pattern: /\b(?:as json|in json|as a table|in markdown|as csv|bullet points|one[- ]line|as a list)\b/i, confidence: 'high' },
-  { kind: 'verification', pattern: /\b(?:verify|validation|run (?:the )?tests|add (?:a )?test|regression test|rollback|roll back|backup first|dry[- ]run)\b/i, confidence: 'high' },
+  { kind: 'permission', pattern: /\b(?:ask (?:me )?before|ask first|ask me first|confirm before|not allowed to|with (?:my|the user's) permission|do not deploy|don't deploy|read[- ]only|approval required)\b/i, confidence: 'high' },
+  { kind: 'must_not', pattern: /\b(?:do not|don't|never|must not|mustn't|cannot|can't|avoid|refrain from|without)\b/i, confidence: 'high' },
+  { kind: 'output_format', pattern: /\b(?:as json|in json|as a table|in markdown|as csv|bullet points|one[- ]line|one line|as a list|return .* as|provide .* as)\b/i, confidence: 'high' },
+  { kind: 'verification', pattern: /\b(?:verify|validation|validate|run (?:the )?tests|run (?:the )?test suite|add (?:a )?test|regression test|rollback|roll back|backup first|dry[- ]run)\b/i, confidence: 'high' },
   { kind: 'non_goal', pattern: /\b(?:out of scope|not in scope|do not touch|leave .* unchanged|no need to|skip .*|don't change)\b/i, confidence: 'high' },
-  { kind: 'scope', pattern: /\b(?:only|exactly|without changing|keep .* unchanged|do not modify|no other files)\b/i, confidence: 'medium' },
-  { kind: 'uncertainty', pattern: /\b(?:maybe|possibly|might|not sure|check whether|review whether|if applicable)\b/i, confidence: 'medium' },
+  { kind: 'scope', pattern: /\b(?:only|exactly|without changing|keep .* unchanged|do not modify|no other files|limit .* to)\b/i, confidence: 'medium' },
+  { kind: 'uncertainty', pattern: /\b(?:maybe|possibly|might|not sure|check whether|check if|review whether|if applicable|i think)\b/i, confidence: 'medium' },
   { kind: 'must', pattern: /\b(?:must|required|make sure|ensure|always|include|preserve|keep)\b/i, confidence: 'medium' },
 ];
 
-function splitClauses(text: string): readonly { text: string; start: number; end: number }[] {
-  const clauses: { text: string; start: number; end: number }[] = [];
+/**
+ * A connector is considered a requirement boundary only when the text after it
+ * starts with a known instruction marker. This avoids splitting ordinary prose
+ * such as "update the parser and improve performance".
+ */
+const REQUIREMENT_PREFIX = /^(?:(?:please\s+)?(?:do not|don't|never|must not|mustn't|cannot|can't|avoid|refrain from|without|not allowed to|ask (?:me )?before|ask first|ask me first|confirm before|with (?:my|the user's) permission|approval required|read[- ]only|return|provide|respond|format|write|give|run|execute|test|verify|validate|check (?:whether|if)|review whether|make sure|ensure|must|required|always|include|preserve|keep|only|exactly|out of scope|not in scope|no need to|leave|skip|rollback|roll back|backup first|dry[- ]run|maybe|possibly|might|not sure|i think)\b)/i;
+
+interface TextSlice {
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+function trimSlice(text: string, start: number, end: number, absoluteStart: number): TextSlice | null {
+  const raw = text.slice(start, end);
+  const leading = raw.search(/\S/);
+  if (leading < 0) return null;
+
+  const value = raw.trim();
+  if (value.length < 8) return null;
+
+  const sliceStart = start + leading;
+  return {
+    text: value,
+    start: absoluteStart + sliceStart,
+    end: absoluteStart + sliceStart + value.length,
+  };
+}
+
+function splitCompoundClause(clause: TextSlice): readonly TextSlice[] {
+  const result: TextSlice[] = [];
+  const separator = /(?:,\s*(?:and\s+)?|\s+\b(?:and|also|but)\b\s+)/gi;
+  let cursor = 0;
+
+  for (const match of clause.text.matchAll(separator)) {
+    const separatorStart = match.index ?? 0;
+    const rightRawStart = separatorStart + match[0].length;
+    const rightText = clause.text.slice(rightRawStart).trimStart();
+
+    if (!REQUIREMENT_PREFIX.test(rightText)) continue;
+
+    const left = trimSlice(clause.text, cursor, separatorStart, clause.start);
+    if (left) result.push(left);
+
+    const rightLeading = clause.text.slice(rightRawStart).search(/\S/);
+    cursor = rightRawStart + Math.max(0, rightLeading);
+  }
+
+  const last = trimSlice(clause.text, cursor, clause.text.length, clause.start);
+  if (last) result.push(last);
+
+  return result.length > 0 ? result : [clause];
+}
+
+function splitClauses(text: string): readonly TextSlice[] {
+  const clauses: TextSlice[] = [];
   const expression = /[^!?;\n]+?(?:[!?;]+|\.(?=\s|$)|\n|$)/g;
+
   for (const match of text.matchAll(expression)) {
     const raw = match[0] ?? '';
     const leading = raw.search(/\S/);
     if (leading < 0) continue;
+
     const value = raw.trim();
+    if (value.length < 8) continue;
+
     const start = (match.index ?? 0) + leading;
-    if (value.length >= 8) clauses.push({ text: value, start, end: start + value.length });
+    const clause: TextSlice = {
+      text: value,
+      start,
+      end: start + value.length,
+    };
+    clauses.push(...splitCompoundClause(clause));
   }
+
   return clauses;
 }
 
@@ -85,37 +149,114 @@ function classifyClause(value: string): { kind: IntentRequirementKindV1; confide
   return null;
 }
 
-function normalize(value: string): string {
-  return value.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+interface WordToken {
+  readonly value: string;
+  readonly start: number;
+  readonly end: number;
 }
 
-function findNormalizedPhraseEvidence(requirementText: string, generatedText: string): string | null {
-  const tokens = normalize(requirementText).split(' ').filter(Boolean);
-  if (tokens.length === 0) return null;
+function wordTokens(text: string): readonly WordToken[] {
+  const tokens: WordToken[] = [];
+  const expression = /[\p{L}\p{N}_]+/gu;
 
-  // Only normalized letter/number tokens enter this expression. Separators may
-  // differ (spaces, punctuation, paths), but the returned evidence is source text.
-  const expression = new RegExp(
-    '(^|[^\\p{L}\\p{N}])('
-      + tokens.join('[^\\p{L}\\p{N}]+')
-      + ')(?=$|[^\\p{L}\\p{N}])',
-    'iu',
-  );
-  return expression.exec(generatedText)?.[2] ?? null;
+  for (const match of text.matchAll(expression)) {
+    const value = match[0];
+    const start = match.index ?? 0;
+    tokens.push({
+      value: value.normalize('NFC').toLowerCase(),
+      start,
+      end: start + value.length,
+    });
+  }
+
+  return tokens;
+}
+
+/**
+ * Find a local, ordered token match while tolerating up to two inserted words
+ * between original words. This accepts formatting/qualifier insertions but
+ * does not claim that synonyms or reordered instructions are equivalent.
+ */
+function findNormalizedPhraseEvidence(requirementText: string, generatedText: string): string | null {
+  const required = wordTokens(requirementText);
+  const generated = wordTokens(generatedText);
+  if (required.length === 0 || generated.length === 0) return null;
+
+  const maxTokenIndexGap = 3; // next word plus at most two inserted words
+
+  for (let start = 0; start < generated.length; start += 1) {
+    if (generated[start]?.value !== required[0]?.value) continue;
+
+    let cursor = start;
+    let matched = true;
+
+    for (let requiredIndex = 1; requiredIndex < required.length; requiredIndex += 1) {
+      const target = required[requiredIndex]?.value;
+      let next = -1;
+      const limit = Math.min(generated.length - 1, cursor + maxTokenIndexGap);
+
+      for (let candidate = cursor + 1; candidate <= limit; candidate += 1) {
+        if (generated[candidate]?.value === target) {
+          next = candidate;
+          break;
+        }
+      }
+
+      if (next < 0) {
+        matched = false;
+        break;
+      }
+      cursor = next;
+    }
+
+    if (matched) {
+      const first = generated[start]!;
+      const last = generated[cursor]!;
+      return generatedText.slice(first.start, last.end);
+    }
+  }
+
+  return null;
+}
+
+const TECHNICAL_IDENTITY_PATTERNS: readonly RegExp[] = [
+  /(?:[A-Za-z]:[\\/])?(?:[\w.-]+[\\/])+[\w.-]+\.[A-Za-z0-9]+/g,
+  /https?:\/\/[^\s<>"']+/gi,
+  /\b(?:feature|fix|release|hotfix|chore|origin)\/[\w.-]+/g,
+  /#[0-9]+\b|\b[A-Z][A-Z0-9]{1,9}-\d+\b/g,
+  /@[\w.-]+\/[\w.-]+/g,
+  /\b[a-z][a-zA-Z0-9]*[A-Z][A-Za-z0-9]*\b/g,
+  /\b[A-Z][a-z]+(?:[A-Z][A-Za-z0-9]*)+\b/g,
+  /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g,
+  /\b[0-9a-f]{7,40}\b/gi,
+];
+
+function extractTechnicalIdentities(text: string): readonly string[] {
+  const identities: string[] = [];
+
+  for (const pattern of TECHNICAL_IDENTITY_PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      let identity = match[0];
+      // Sentence punctuation is not normally part of a pasted URL. Normalize
+      // only terminal punctuation; preserve case and URL path/query spelling.
+      // Sentence punctuation is not part of technical names or URLs. Preserve
+      // punctuation inside the identity while dropping terminal prose delimiters.
+      identity = identity.replace(/[.,!?;:]+$/u, '');
+      if (identity.length > 0) identities.push(identity);
+    }
+  }
+
+  return [...new Set(identities)];
 }
 
 function exactTechnicalIdentitiesPreserved(requirementText: string, generatedText: string): boolean {
-  const patterns = [
-    /(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+/g,
-    /https?:\/\/[^\s<>"']+/gi,
-    /\b(?:feature|fix|release|hotfix|chore|origin)\/[\w.-]+/gi,
-    /\b[A-Z][A-Z0-9]+-\d+\b/g,
-    /\b[a-z][a-zA-Z0-9]*[A-Z][A-Za-z0-9]*\b/g,
-    /\b[A-Z][a-z]+(?:[A-Z][A-Za-z0-9]*)+\b/g,
-  ];
-  const identities = new Set(patterns.flatMap((pattern) => requirementText.match(pattern) ?? []));
-  return [...identities].every((identity) => generatedText.includes(identity));
+  const required = extractTechnicalIdentities(requirementText);
+  if (required.length === 0) return true;
+
+  const generated = new Set(extractTechnicalIdentities(generatedText));
+  return required.every((identity) => generated.has(identity));
 }
+
 /**
  * Extract explicit, independently reviewable requirements with source offsets.
  * This is a deterministic candidate extractor, not an interpretation oracle.
@@ -124,24 +265,30 @@ export function extractIntentRequirementsV1(originalPrompt: string): readonly In
   if (typeof originalPrompt !== 'string') {
     throw new TypeError('IntentLock: originalPrompt must be a string.');
   }
-  return splitClauses(originalPrompt).flatMap((clause, index) => {
+
+  const requirements: IntentRequirementV1[] = [];
+
+  for (const clause of splitClauses(originalPrompt)) {
     const classification = classifyClause(clause.text);
-    if (!classification) return [];
-    return [{
-      id: `req_${String(index + 1).padStart(4, '0')}`,
+    if (!classification) continue;
+
+    requirements.push({
+      id: `req_${String(requirements.length + 1).padStart(4, '0')}`,
       kind: classification.kind,
       text: clause.text,
       start: clause.start,
       end: clause.end,
       confidence: classification.confidence,
-    }];
-  });
+    });
+  }
+
+  return requirements;
 }
 
 /**
- * Compare extracted requirements against generated text using conservative
- * normalized phrase evidence. A missing phrase is never called a contradiction:
- * it is reported as not_found for human review.
+ * Compare extracted requirements against generated text using ordered phrase
+ * evidence and exact technical-identity checks. A missing match is a review
+ * signal, not proof of contradiction.
  */
 export function analyzeIntentRequirementsV1(
   originalPrompt: string,
@@ -152,14 +299,11 @@ export function analyzeIntentRequirementsV1(
   }
 
   const requirements = extractIntentRequirementsV1(originalPrompt);
-  const normalizedGenerated = normalize(generatedText);
   const findings: IntentRequirementFindingV1[] = requirements.map((requirement) => {
-    const normalizedRequirement = normalize(requirement.text);
-    const phrasePreserved = normalizedRequirement.length > 0
-      && (' ' + normalizedGenerated + ' ').includes(' ' + normalizedRequirement + ' ');
-    const evidence = phrasePreserved
+    const phraseEvidence = findNormalizedPhraseEvidence(requirement.text, generatedText);
+    const evidence = phraseEvidence !== null
       && exactTechnicalIdentitiesPreserved(requirement.text, generatedText)
-      ? findNormalizedPhraseEvidence(requirement.text, generatedText)
+      ? phraseEvidence
       : null;
     const preserved = evidence !== null;
 
@@ -170,10 +314,10 @@ export function analyzeIntentRequirementsV1(
         : requirement.confidence === 'high' ? 'not_found' : 'needs_review',
       evidence,
       explanation: preserved
-        ? 'The original requirement text is present in the generated text.'
+        ? 'The original requirement words appear in order with limited inserted wording, and detected technical identities retain their exact spelling.'
         : requirement.confidence === 'high'
-          ? 'No normalized phrase match was found; this is a review signal, not proof of contradiction.'
-          : 'No normalized phrase match was found for this medium-confidence candidate; review whether it is a true requirement.',
+          ? 'No sufficiently close ordered wording match was found; this is a review signal, not proof of contradiction.'
+          : 'No sufficiently close ordered wording match was found for this medium-confidence candidate; review whether it is a true requirement.',
     };
   });
 
