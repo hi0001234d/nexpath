@@ -207,3 +207,80 @@ describe('IntentLock evidence matching — inserted wording and technical identi
     expect(analysis.counts.preserved).toBe(1);
   });
 });
+
+
+describe('IntentLock evidence matching — semantic controls and sentence boundaries', () => {
+  it('does not assemble a requirement from separate generated sentences', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Do not change the public API.',
+      'Do not change anything. The public API stays unchanged.',
+    );
+
+    expect(analysis.counts.preserved).toBe(0);
+    expect(analysis.counts.notFound).toBe(1);
+  });
+
+  it('does not let a correct technical identity elsewhere rescue a changed path', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Do not change src/API.ts.',
+      'Do not change src/api.ts. The original path was src/API.ts.',
+    );
+
+    expect(analysis.counts.preserved).toBe(0);
+    expect(analysis.counts.notFound).toBe(1);
+  });
+
+  it('does not treat an inserted negation as preservation', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'You must change the public API.',
+      'You must not change the public API.',
+    );
+
+    expect(analysis.counts.preserved).toBe(0);
+    expect(analysis.counts.notFound).toBe(1);
+  });
+
+  it('does not treat a leading negation as preservation', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Ensure backward compatibility remains intact.',
+      'Do not ensure backward compatibility remains intact.',
+    );
+
+    expect(analysis.counts.preserved).toBe(0);
+    expect(analysis.counts.needsReview).toBe(1);
+  });
+
+  it('allows harmless inserted wording while preserving the same control words', () => {
+    const analysis = analyzeIntentRequirementsV1(
+      'Do not change src/API.ts.',
+      'Please do not ever change src/API.ts.',
+    );
+
+    expect(analysis.counts.preserved).toBe(1);
+  });
+});
+
+describe('IntentLock requirement extraction — approval, scope, and prohibition language', () => {
+  it('recognizes common approval and scope formulations', () => {
+    const requirements = extractIntentRequirementsV1(
+      'Wait for my approval before deployment. Only update the retry handler. Verify the result with unit tests.',
+    );
+
+    expect(requirements.map((item) => item.kind)).toEqual([
+      'permission',
+      'scope',
+      'verification',
+    ]);
+  });
+
+  it('recognizes explicit no-change and conditional approval constraints', () => {
+    const requirements = extractIntentRequirementsV1(
+      'No changes to src/API.ts. Do not proceed until I confirm.',
+    );
+
+    expect(requirements.map((item) => item.kind)).toEqual([
+      'must_not',
+      'permission',
+    ]);
+  });
+});

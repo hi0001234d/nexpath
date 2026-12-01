@@ -54,14 +54,14 @@ const RULES: readonly {
   pattern: RegExp;
   confidence: 'high' | 'medium';
 }[] = [
-  { kind: 'permission', pattern: /\b(?:ask (?:me )?before|ask first|ask me first|confirm before|not allowed to|with (?:my|the user's) permission|do not deploy|don't deploy|read[- ]only|approval required)\b/i, confidence: 'high' },
-  { kind: 'must_not', pattern: /\b(?:do not|don't|never|must not|mustn't|cannot|can't|avoid|refrain from|without)\b/i, confidence: 'high' },
+  { kind: 'permission', pattern: /\b(?:ask (?:me )?before|ask first|ask me first|confirm before|confirm with (?:me|the user) first|wait for (?:my|the user's) approval|wait for approval|(?:get|obtain) (?:my|the user's) approval before|only after (?:i|we|the user) approve|do not proceed until (?:i|we|the user) confirm|not allowed to|with (?:my|the user's) permission|do not deploy|don't deploy|read[- ]only|approval required)\b/i, confidence: 'high' },
+  { kind: 'must_not', pattern: /\b(?:do not|don't|never|must not|mustn't|should not|shouldn't|cannot|can't|avoid|refrain from|without|under no circumstances|no (?:changes|modifications|edits|deletions|deployments) to)\b/i, confidence: 'high' },
   { kind: 'output_format', pattern: /\b(?:as json|in json|as a table|in markdown|as csv|bullet points|one[- ]line|one line|as a list|return .* as|provide .* as)\b/i, confidence: 'high' },
   { kind: 'verification', pattern: /\b(?:verify|validation|validate|run (?:the )?tests|run (?:the )?test suite|add (?:a )?test|regression test|rollback|roll back|backup first|dry[- ]run)\b/i, confidence: 'high' },
   { kind: 'non_goal', pattern: /\b(?:out of scope|not in scope|do not touch|leave .* unchanged|no need to|skip .*|don't change)\b/i, confidence: 'high' },
   { kind: 'scope', pattern: /\b(?:only|exactly|without changing|keep .* unchanged|do not modify|no other files|limit .* to)\b/i, confidence: 'medium' },
   { kind: 'uncertainty', pattern: /\b(?:maybe|possibly|might|not sure|check whether|check if|review whether|if applicable|i think)\b/i, confidence: 'medium' },
-  { kind: 'must', pattern: /\b(?:must|required|make sure|ensure|always|include|preserve|keep)\b/i, confidence: 'medium' },
+  { kind: 'must', pattern: /\b(?:must|required|need to|needs to|should|make sure|ensure|always|include|preserve|keep)\b/i, confidence: 'medium' },
 ];
 
 /**
@@ -69,7 +69,7 @@ const RULES: readonly {
  * starts with a known instruction marker. This avoids splitting ordinary prose
  * such as "update the parser and improve performance".
  */
-const REQUIREMENT_PREFIX = /^(?:(?:please\s+)?(?:do not|don't|never|must not|mustn't|cannot|can't|avoid|refrain from|without|not allowed to|ask (?:me )?before|ask first|ask me first|confirm before|with (?:my|the user's) permission|approval required|read[- ]only|return|provide|respond|format|write|give|run|execute|test|verify|validate|check (?:whether|if)|review whether|make sure|ensure|must|required|always|include|preserve|keep|only|exactly|out of scope|not in scope|no need to|leave|skip|rollback|roll back|backup first|dry[- ]run|maybe|possibly|might|not sure|i think)\b)/i;
+const REQUIREMENT_PREFIX = /^(?:(?:please\s+)?(?:do not|don't|never|must not|mustn't|should not|shouldn't|cannot|can't|avoid|refrain from|without|under no circumstances|no (?:changes|modifications|edits|deletions|deployments) to|not allowed to|ask (?:me )?before|ask first|ask me first|confirm before|confirm with (?:me|the user) first|wait for (?:my|the user's) approval|wait for approval|(?:get|obtain) (?:my|the user's) approval before|only after (?:i|we|the user) approve|do not proceed until (?:i|we|the user) confirm|with (?:my|the user's) permission|approval required|read[- ]only|return|provide|respond|format|write|give|run|execute|test|verify|validate|check (?:whether|if)|review whether|make sure|ensure|must|required|need to|needs to|should|always|include|preserve|keep|only|exactly|out of scope|not in scope|no need to|leave|skip|rollback|roll back|backup first|dry[- ]run|maybe|possibly|might|not sure|i think)\b)/i;
 
 interface TextSlice {
   readonly text: string;
@@ -163,7 +163,7 @@ function wordTokens(text: string): readonly WordToken[] {
     const value = match[0];
     const start = match.index ?? 0;
     tokens.push({
-      value: value.normalize('NFC').toLowerCase(),
+      value: value.normalize('NFC').replace(/[’]/gu, "'").toLowerCase(),
       start,
       end: start + value.length,
     });
@@ -177,11 +177,30 @@ function wordTokens(text: string): readonly WordToken[] {
  * between original words. This accepts formatting/qualifier insertions but
  * does not claim that synonyms or reordered instructions are equivalent.
  */
+const REQUIREMENT_CONTROL_TOKENS: ReadonlySet<string> = new Set([
+  'not', 'never', 'no', 'without', 'cannot', "can't", "don't", "doesn't", "didn't",
+  'must', "mustn't", 'should', "shouldn't", 'would', "wouldn't", 'could', "couldn't",
+  'may', 'might', 'can', 'will', "won't", 'shall', 'only', 'unless', 'until', 'always',
+]);
+
+function hasSentenceBoundaryBetween(text: string, leftEnd: number, rightStart: number): boolean {
+  return /(?:[!?;](?=\s|$)|\.(?=\s|$)|\r?\n)/u.test(text.slice(leftEnd, rightStart));
+}
+
+/**
+ * Find local, ordered wording evidence without crossing sentence boundaries.
+ * Control words (negation, modality, and exclusivity) must match exactly, and
+ * technical identities must be present inside this evidence span rather than
+ * somewhere unrelated in the generated body.
+ */
 function findNormalizedPhraseEvidence(requirementText: string, generatedText: string): string | null {
   const required = wordTokens(requirementText);
   const generated = wordTokens(generatedText);
   if (required.length === 0 || generated.length === 0) return null;
 
+  const requiredControls = required
+    .filter((token) => REQUIREMENT_CONTROL_TOKENS.has(token.value))
+    .map((token) => token.value);
   const maxTokenIndexGap = 3; // next word plus at most two inserted words
 
   for (let start = 0; start < generated.length; start += 1) {
@@ -193,10 +212,13 @@ function findNormalizedPhraseEvidence(requirementText: string, generatedText: st
     for (let requiredIndex = 1; requiredIndex < required.length; requiredIndex += 1) {
       const target = required[requiredIndex]?.value;
       let next = -1;
+      const previous = generated[cursor]!;
       const limit = Math.min(generated.length - 1, cursor + maxTokenIndexGap);
 
       for (let candidate = cursor + 1; candidate <= limit; candidate += 1) {
-        if (generated[candidate]?.value === target) {
+        const candidateToken = generated[candidate]!;
+        if (hasSentenceBoundaryBetween(generatedText, previous.end, candidateToken.start)) break;
+        if (candidateToken.value === target) {
           next = candidate;
           break;
         }
@@ -209,11 +231,39 @@ function findNormalizedPhraseEvidence(requirementText: string, generatedText: st
       cursor = next;
     }
 
-    if (matched) {
-      const first = generated[start]!;
-      const last = generated[cursor]!;
-      return generatedText.slice(first.start, last.end);
+    if (!matched) continue;
+
+    const first = generated[start]!;
+    const last = generated[cursor]!;
+    const evidence = generatedText.slice(first.start, last.end);
+    const evidenceControls = generated
+      .slice(start, cursor + 1)
+      .filter((token) => REQUIREMENT_CONTROL_TOKENS.has(token.value))
+      .map((token) => token.value);
+
+    // An inserted "not", "must", "only", etc. can reverse or narrow the
+    // instruction even while the ordinary words still appear in order.
+    if (
+      requiredControls.length !== evidenceControls.length
+      || requiredControls.some((token, index) => token !== evidenceControls[index])
+    ) continue;
+
+    // Reject a control word introduced immediately before the phrase, e.g.
+    // "Change the API" -> "Do not change the API". Ignore prior sentences.
+    let leadingControl = false;
+    for (let index = start - 1; index >= Math.max(0, start - 3); index -= 1) {
+      const previous = generated[index]!;
+      const next = generated[index + 1]!;
+      if (hasSentenceBoundaryBetween(generatedText, previous.end, next.start)) break;
+      if (REQUIREMENT_CONTROL_TOKENS.has(previous.value)) {
+        leadingControl = true;
+        break;
+      }
     }
+    if (leadingControl) continue;
+
+    if (!exactTechnicalIdentitiesPreserved(requirementText, evidence)) continue;
+    return evidence;
   }
 
   return null;
@@ -249,12 +299,12 @@ function extractTechnicalIdentities(text: string): readonly string[] {
   return [...new Set(identities)];
 }
 
-function exactTechnicalIdentitiesPreserved(requirementText: string, generatedText: string): boolean {
+function exactTechnicalIdentitiesPreserved(requirementText: string, generatedEvidence: string): boolean {
   const required = extractTechnicalIdentities(requirementText);
   if (required.length === 0) return true;
 
-  const generated = new Set(extractTechnicalIdentities(generatedText));
-  return required.every((identity) => generated.has(identity));
+  const evidence = new Set(extractTechnicalIdentities(generatedEvidence));
+  return required.every((identity) => evidence.has(identity));
 }
 
 /**
@@ -300,11 +350,7 @@ export function analyzeIntentRequirementsV1(
 
   const requirements = extractIntentRequirementsV1(originalPrompt);
   const findings: IntentRequirementFindingV1[] = requirements.map((requirement) => {
-    const phraseEvidence = findNormalizedPhraseEvidence(requirement.text, generatedText);
-    const evidence = phraseEvidence !== null
-      && exactTechnicalIdentitiesPreserved(requirement.text, generatedText)
-      ? phraseEvidence
-      : null;
+    const evidence = findNormalizedPhraseEvidence(requirement.text, generatedText);
     const preserved = evidence !== null;
 
     return {
@@ -314,7 +360,7 @@ export function analyzeIntentRequirementsV1(
         : requirement.confidence === 'high' ? 'not_found' : 'needs_review',
       evidence,
       explanation: preserved
-        ? 'The original requirement words appear in order with limited inserted wording, and detected technical identities retain their exact spelling.'
+        ? 'The original requirement words appear in order within one sentence; control words and detected technical identities retain their exact spelling.'
         : requirement.confidence === 'high'
           ? 'No sufficiently close ordered wording match was found; this is a review signal, not proof of contradiction.'
           : 'No sufficiently close ordered wording match was found for this medium-confidence candidate; review whether it is a true requirement.',
