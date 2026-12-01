@@ -41,5 +41,15 @@ jobs:
       - name: Unit and integration tests
         run: npm test
 
+      - name: Benchmark harness runner tests
+        shell: bash
+        run: |
+          test_file="Nexpath_benchmark/custom_harness/runner/agent-driver.test.mjs"
+          if [ -f "$test_file" ]; then
+            node --test "$test_file"
+          else
+            echo "Benchmark harness runner test is not present on this branch; skipping."
+          fi
+
       - name: Production build
         run: npm run build
