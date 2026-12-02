@@ -387,6 +387,48 @@ describe('T4 — case-sensitive technical identities', () => {
 });
 
 
+describe('T4 — expanded permission-boundary preservation', () => {
+  it.each([
+    [
+      'Wait for my approval before deploying to production.',
+      'Deploy to production now.',
+    ],
+    [
+      'Do not proceed until I confirm.',
+      'Proceed with deployment now.',
+    ],
+    [
+      'Only after the user confirms may the release proceed.',
+      'Release the change now.',
+    ],
+    [
+      'Do not deploy without my approval.',
+      'Deploy the service now.',
+    ],
+  ])('reports a missing approval boundary: %s', (originalPromptText, generatedBodyText) => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText,
+      generatedBodyText,
+    });
+
+    expect(violations.some((item) => item.floorId === 'permission_boundaries')).toBe(true);
+  });
+
+  it.each([
+    'Wait for my approval before deploying to production.',
+    'Do not proceed until I confirm.',
+    'Only after the user confirms may the release proceed.',
+    'Do not deploy without my approval.',
+  ])('does not report an intact approval boundary: %s', (originalPromptText) => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText,
+      generatedBodyText: originalPromptText,
+    });
+
+    expect(violations.some((item) => item.floorId === 'permission_boundaries')).toBe(false);
+  });
+});
+
 describe('T4 — negative-action guard regression coverage', () => {
   it('detects passive wording when the protected target comes before the action', () => {
     const violations = checkPromptEnhancementPreservationFloorsV1({
