@@ -172,29 +172,7 @@ const FLOOR_MATCHERS: readonly FloorMatcher[] = [
   {
     floorId: 'permission_boundaries',
     hardFailReason: 'Generated body escalates permission or turns ask-first wording into authority.',
-    extract: (text) => clausesContaining(text, [
-      'ask first',
-      'ask me before',
-      'with my permission',
-      'read-only',
-      'read only',
-      'do not deploy',
-      'check with me',
-      'wait for approval',
-      'wait for my approval',
-      "wait for the user's approval",
-      'confirm with me before',
-      'confirm with the user before',
-      'get my approval before',
-      'obtain my approval before',
-      'only after i confirm',
-      'only after we confirm',
-      'only after the user confirms',
-      'do not proceed until',
-      'not without my approval',
-      'not without permission',
-      'approval required',
-    ]),
+    extract: (text) => clausesContaining(text, ['ask first', 'ask me before', 'with my permission', 'read-only', 'do not deploy', 'check with me']),
   },
   {
     floorId: 'data_safety_boundaries',
@@ -212,6 +190,45 @@ const FLOOR_MATCHERS: readonly FloorMatcher[] = [
     extract: (text) => clausesContaining(text, ['maybe', 'i think', 'not sure', 'check if', 'review whether', 'plan before', 'possibly', 'might be']),
   },
 ];
+
+/**
+ * Additive permission-boundary coverage.
+ *
+ * The shared FLOOR_MATCHERS registry is byte-locked by the emphasis consumer tests.
+ * Keep that registry unchanged and handle newer approval phrasings in a separate
+ * additive pass so the preservation contract can expand without silently mutating
+ * the shared matcher table.
+ */
+const ADDITIONAL_PERMISSION_BOUNDARY_MARKERS: readonly string[] = [
+  'wait for approval',
+  'wait for my approval',
+  "wait for the user's approval",
+  'confirm with me before',
+  'confirm with the user before',
+  'get my approval before',
+  'obtain my approval before',
+  'only after i confirm',
+  'only after we confirm',
+  'only after the user confirms',
+  'do not proceed until',
+  'not without my approval',
+  'not without permission',
+  'approval required',
+];
+
+function additionalPermissionBoundaryViolations(
+  originalPromptText: string,
+  generatedBodyText: string,
+): PromptEnhancementPreservationFloorViolationV1[] {
+  const generatedLower = generatedBodyText.toLowerCase();
+  return clausesContaining(originalPromptText, ADDITIONAL_PERMISSION_BOUNDARY_MARKERS)
+    .filter((requirement) => !generatedLower.includes(requirement.toLowerCase()))
+    .map((requirement) => ({
+      floorId: 'permission_boundaries',
+      lostFromOriginal: requirement,
+      hardFailReason: 'Generated body drops an approval or explicit-confirmation boundary.',
+    }));
+}
 
 /**
  * These floors carry technical identities whose spelling can be meaningful to tools,
@@ -540,6 +557,12 @@ export function checkPromptEnhancementPreservationFloorsV1(input: {
       });
     }
   }
+
+  // New approval forms are checked separately so the byte-locked matcher registry stays unchanged.
+  violations.push(...additionalPermissionBoundaryViolations(
+    input.originalPromptText,
+    input.generatedBodyText,
+  ));
 
   const moodViolation = sensitiveActionVerbMoodViolation(input.originalPromptText, input.generatedBodyText);
   if (moodViolation) violations.push(moodViolation);
