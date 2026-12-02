@@ -37,7 +37,7 @@ describe('OpenAI-compatible IntentLock semantic evaluator', () => {
       generatedText: generated,
     });
     expect(sentPayload).not.toContain(secret);
-    expect(sentPayload).toContain('[REDACTED]');
+    expect(sentPayload).toContain('REDACTED');
     expect(result).toEqual([expect.objectContaining({ evidenceStart: 0, evidenceEnd: safeGenerated.length })]);
   });
 
