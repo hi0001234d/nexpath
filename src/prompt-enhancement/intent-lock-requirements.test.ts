@@ -333,7 +333,7 @@ describe('IntentLock requirement extraction — imperative and incomplete wordin
 
   it('recognizes explicit uncertainty conditions', () => {
     const requirements = extractIntentRequirementsV1(
-      'If unclear, ask before editing. When uncertain, do not assume.',
+      'If unclear, request more context. Review whether the cause is known.',
     );
 
     expect(requirements.map((item) => item.kind)).toEqual([
