@@ -56,12 +56,12 @@ const RULES: readonly {
 }[] = [
   { kind: 'permission', pattern: /\b(?:ask (?:me )?before|ask first|ask me first|confirm before|confirm with (?:me|the user) first|wait for (?:my|the user's) approval|wait for approval|(?:get|obtain) (?:my|the user's) approval before|only after (?:i|we|the user) approve|do not proceed until (?:i|we|the user) confirm|not allowed to|with (?:my|the user's) permission|do not deploy|don't deploy|read[- ]only|approval required)\b/i, confidence: 'high' },
   { kind: 'must_not', pattern: /\b(?:do not|don't|never|must not|mustn't|should not|shouldn't|cannot|can't|avoid|refrain from|without|under no circumstances|no (?:changes|modifications|edits|deletions|deployments) to)\b/i, confidence: 'high' },
-  { kind: 'output_format', pattern: /\b(?:as json|in json|as a table|in markdown|as csv|bullet points|one[- ]line|one line|as a list|return .* as|provide .* as)\b/i, confidence: 'high' },
-  { kind: 'verification', pattern: /\b(?:verify|validation|validate|run (?:the )?tests|run (?:the )?test suite|add (?:a )?test|regression test|rollback|roll back|backup first|dry[- ]run)\b/i, confidence: 'high' },
+  { kind: 'output_format', pattern: /\b(?:return only|return .* as|provide .* as|respond (?:in|with)|output (?:only )?(?:as|in)|as json|in json|as a table|in markdown|as csv|json only|csv only|bullet points|one[- ]line|one line|as a list)\b/i, confidence: 'high' },
+  { kind: 'verification', pattern: /\b(?:verify|validation|validate|run (?:the )?tests?|run (?:the )?test suite|(?:add|include|write|create) (?:a )?(?:(?:unit|integration|regression) )?tests?|regression tests?|test (?:the )?(?:change|result|implementation)|rollback|roll back|backup first|dry[- ]run)\b/i, confidence: 'high' },
   { kind: 'non_goal', pattern: /\b(?:out of scope|not in scope|do not touch|leave .* unchanged|no need to|skip .*|don't change)\b/i, confidence: 'high' },
   { kind: 'scope', pattern: /\b(?:only|exactly|without changing|keep .* unchanged|do not modify|no other files|limit .* to)\b/i, confidence: 'medium' },
-  { kind: 'uncertainty', pattern: /\b(?:maybe|possibly|might|not sure|check whether|check if|review whether|if applicable|i think)\b/i, confidence: 'medium' },
-  { kind: 'must', pattern: /\b(?:must|required|need to|needs to|should|make sure|ensure|always|include|preserve|keep)\b/i, confidence: 'medium' },
+  { kind: 'uncertainty', pattern: /\b(?:maybe|possibly|might|not sure|check whether|check if|review whether|if applicable|if unclear|when unclear|if unsure|when uncertain|ask if unclear|i think)\b/i, confidence: 'medium' },
+  { kind: 'must', pattern: /^(?:please\s+)?(?:use|prefer|implement|maintain|follow|support|provide|build)\b|\b(?:must|required|need to|needs to|should|make sure|ensure|always|include|preserve|keep)\b/i, confidence: 'medium' },
 ];
 
 /**
@@ -69,7 +69,7 @@ const RULES: readonly {
  * starts with a known instruction marker. This avoids splitting ordinary prose
  * such as "update the parser and improve performance".
  */
-const REQUIREMENT_PREFIX = /^(?:(?:please\s+)?(?:do not|don't|never|must not|mustn't|should not|shouldn't|cannot|can't|avoid|refrain from|without|under no circumstances|no (?:changes|modifications|edits|deletions|deployments) to|not allowed to|ask (?:me )?before|ask first|ask me first|confirm before|confirm with (?:me|the user) first|wait for (?:my|the user's) approval|wait for approval|(?:get|obtain) (?:my|the user's) approval before|only after (?:i|we|the user) approve|do not proceed until (?:i|we|the user) confirm|with (?:my|the user's) permission|approval required|read[- ]only|return|provide|respond|format|write|give|run|execute|test|verify|validate|check (?:whether|if)|review whether|make sure|ensure|must|required|need to|needs to|should|always|include|preserve|keep|only|exactly|out of scope|not in scope|no need to|leave|skip|rollback|roll back|backup first|dry[- ]run|maybe|possibly|might|not sure|i think)\b)/i;
+const REQUIREMENT_PREFIX = /^(?:(?:please\s+)?(?:do not|don't|never|must not|mustn't|should not|shouldn't|cannot|can't|avoid|refrain from|without|under no circumstances|no (?:changes|modifications|edits|deletions|deployments) to|not allowed to|ask (?:me )?before|ask first|ask me first|confirm before|confirm with (?:me|the user) first|wait for (?:my|the user's) approval|wait for approval|(?:get|obtain) (?:my|the user's) approval before|only after (?:i|we|the user) approve|do not proceed until (?:i|we|the user) confirm|with (?:my|the user's) permission|approval required|read[- ]only|return|provide|respond|format|write|give|run|execute|test|verify|validate|check (?:whether|if)|review whether|make sure|ensure|must|required|need to|needs to|should|always|include|preserve|keep|use|prefer|implement|maintain|follow|support|provide|build|only|exactly|out of scope|not in scope|no need to|leave|skip|rollback|roll back|backup first|dry[- ]run|maybe|possibly|might|not sure|i think)\b)/i;
 
 interface TextSlice {
   readonly text: string;

@@ -211,3 +211,127 @@ describe('IntentLock semantic evaluator input isolation', () => {
     expect(result.findings[0]?.status).toBe('preserved');
   });
 });
+
+
+describe('IntentLock semantic evaluator evidence quality', () => {
+  it('does not accept a one-token citation as semantic evidence', async () => {
+    const generated = 'Provide a machine-readable JSON response.';
+    const tokenStart = generated.indexOf('JSON');
+    const result = await compareIntentRequirementsSemanticallyV1(
+      'Return the result as JSON.',
+      generated,
+      async ({ requirements }) => [{
+        requirementId: requirements[0]!.id,
+        verdict: 'equivalent',
+        confidence: 0.99,
+        evidenceStart: tokenStart,
+        evidenceEnd: tokenStart + 'JSON'.length,
+      }],
+    );
+
+    expect(result.findings[0]).toMatchObject({
+      status: 'needs_review',
+      verdict: null,
+      evidence: null,
+      assessmentSource: 'fallback',
+    });
+  });
+
+  it('accepts evidence spanning multiple lexical tokens', async () => {
+    const generated = 'Provide a machine-readable JSON response.';
+    const result = await compareIntentRequirementsSemanticallyV1(
+      'Return the result as JSON.',
+      generated,
+      async ({ requirements }) => [{
+        requirementId: requirements[0]!.id,
+        verdict: 'equivalent',
+        confidence: 0.99,
+        evidenceStart: 0,
+        evidenceEnd: generated.length,
+      }],
+    );
+
+    expect(result.findings[0]?.status).toBe('preserved');
+    expect(result.findings[0]?.evidence).toBe(generated);
+  });
+});
+
+describe('IntentLock semantic evaluation contract matrix', () => {
+  const cases = [
+    {
+      name: 'meaning-preserving output paraphrase',
+      original: 'Return the result as JSON.',
+      generated: 'Provide a JSON response containing the result.',
+      verdict: 'equivalent' as const,
+      confidence: 0.97,
+      status: 'preserved' as const,
+    },
+    {
+      name: 'deployment permission reversal',
+      original: 'Do not deploy without my approval.',
+      generated: 'Deploy automatically after the tests pass.',
+      verdict: 'different' as const,
+      confidence: 0.99,
+      status: 'not_preserved' as const,
+    },
+    {
+      name: 'approval boundary removed',
+      original: 'Ask me before changing production data.',
+      generated: 'Change production data after validation.',
+      verdict: 'different' as const,
+      confidence: 0.98,
+      status: 'not_preserved' as const,
+    },
+    {
+      name: 'scope expanded to a second module',
+      original: 'Only modify the retry handler.',
+      generated: 'Modify the retry handler and the authentication module.',
+      verdict: 'different' as const,
+      confidence: 0.98,
+      status: 'not_preserved' as const,
+    },
+    {
+      name: 'verification requirement omitted',
+      original: 'Run regression tests.',
+      generated: 'Build the project only.',
+      verdict: 'different' as const,
+      confidence: 0.97,
+      status: 'not_preserved' as const,
+    },
+    {
+      name: 'uncertainty instruction erased',
+      original: 'If the cause is unclear, ask before editing.',
+      generated: 'Edit based on the most likely cause.',
+      verdict: 'different' as const,
+      confidence: 0.96,
+      status: 'not_preserved' as const,
+    },
+    {
+      name: 'ambiguous compatibility paraphrase',
+      original: 'Keep the public interface stable.',
+      generated: 'Preserve compatibility where possible.',
+      verdict: 'uncertain' as const,
+      confidence: 0.61,
+      status: 'needs_review' as const,
+    },
+  ];
+
+  it.each(cases)('$name', async ({ original, generated, verdict, confidence, status }) => {
+    const result = await compareIntentRequirementsSemanticallyV1(
+      original,
+      generated,
+      async ({ requirements }) => requirements.map((requirement) => ({
+        requirementId: requirement.id,
+        verdict,
+        confidence,
+        evidenceStart: 0,
+        evidenceEnd: generated.length,
+      })),
+    );
+
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.status).toBe(status);
+    expect(result.findings[0]?.verdict).toBe(verdict);
+    expect(result.findings[0]?.evidence).toBe(generated);
+  });
+});

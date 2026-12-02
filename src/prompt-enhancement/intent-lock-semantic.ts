@@ -99,7 +99,10 @@ function validateAssessment(
   }
 
   const evidence = generatedText.slice(evidenceStart as number, evidenceEnd as number);
-  if (evidence.trim().length < 3) return null;
+  const evidenceTokens = evidence.match(/[\p{L}\p{N}]+/gu) ?? [];
+  // A one-token citation (for example, just `JSON`) is not enough evidence to
+  // support a semantic equivalence verdict. Keep these cases at human review.
+  if (evidence.trim().length < 3 || evidenceTokens.length < 2) return null;
 
   return {
     requirementId,
@@ -133,7 +136,7 @@ function fallbackFinding(
  * sent to the evaluator. For other requirements, only a valid verdict with a
  * verifiable generated-text evidence span and confidence >= 0.9 is accepted.
  * Missing, malformed, uncertain, low-confidence, or failed evaluations become
- * needs_review. Results are diagnostic only and must never authorize sending.
+ * needs_review. Evidence must span at least two lexical tokens. Results are diagnostic only and must never authorize sending.
  */
 export async function compareIntentRequirementsSemanticallyV1(
   originalPrompt: string,

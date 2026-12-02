@@ -294,3 +294,64 @@ describe('IntentLock requirement extraction — approval, scope, and prohibition
     ]);
   });
 });
+
+
+describe('IntentLock requirement extraction — imperative and incomplete wording', () => {
+  it('recognizes direct implementation instructions without extracting ordinary first-person prose', () => {
+    const requirements = extractIntentRequirementsV1(
+      'Use TypeScript. I use Python at school. Prefer the existing database.',
+    );
+
+    expect(requirements.map((item) => item.text)).toEqual([
+      'Use TypeScript.',
+      'Prefer the existing database.',
+    ]);
+    expect(requirements.map((item) => item.kind)).toEqual(['must', 'must']);
+  });
+
+  it('recognizes plural test instructions as verification requirements', () => {
+    const requirements = extractIntentRequirementsV1(
+      'Add unit tests. Include regression tests.',
+    );
+
+    expect(requirements.map((item) => item.kind)).toEqual([
+      'verification',
+      'verification',
+    ]);
+  });
+
+  it('recognizes output-only format constraints', () => {
+    const requirements = extractIntentRequirementsV1(
+      'Return only JSON. Respond with CSV.',
+    );
+
+    expect(requirements.map((item) => item.kind)).toEqual([
+      'output_format',
+      'output_format',
+    ]);
+  });
+
+  it('recognizes explicit uncertainty conditions', () => {
+    const requirements = extractIntentRequirementsV1(
+      'If unclear, ask before editing. When uncertain, do not assume.',
+    );
+
+    expect(requirements.map((item) => item.kind)).toEqual([
+      'uncertainty',
+      'uncertainty',
+    ]);
+  });
+
+  it('splits compound instructions when the second requirement is an imperative', () => {
+    const prompt = 'Do not change src/API.ts, and use TypeScript.';
+    const requirements = extractIntentRequirementsV1(prompt);
+
+    expect(requirements.map((item) => item.text)).toEqual([
+      'Do not change src/API.ts',
+      'use TypeScript.',
+    ]);
+    for (const item of requirements) {
+      expect(prompt.slice(item.start, item.end)).toBe(item.text);
+    }
+  });
+});
