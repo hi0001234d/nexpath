@@ -7,7 +7,8 @@ import { nexpathClientHeaders } from '../config/nexpath-client-headers.js';
 import { isUsableLlmCredential } from '../config/credential-shape.js';
 import { redactSecrets } from '../store/redact.js';
 import type { PromptEnhancementComposerClientV1 } from './llm-composer.js';
-import { analyzeIntentRequirementsV1, compareIntentRequirementsSemanticallyV1, type IntentRequirementSemanticEvaluatorV1, type IntentRequirementSemanticSummaryV1 } from './intent-lock-semantic.js';
+import { analyzeIntentRequirementsV1 } from './intent-lock-requirements.js';
+import { compareIntentRequirementsSemanticallyV1, type IntentRequirementSemanticEvaluatorV1, type IntentRequirementSemanticSummaryV1, type IntentRequirementSemanticFindingV1 } from './intent-lock-semantic.js';
 import { PROMPT_ENHANCEMENT_COST_MODEL_V1 } from './cost-observability.js';
 
 export const INTENT_LOCK_SEMANTIC_EVAL_ENV_V1 = 'NEXPATH_INTENT_LOCK_SEMANTIC_EVAL';
@@ -115,7 +116,7 @@ export async function evaluateIntentRequirementsWithOpenAIV1(
   const comparison = await compareIntentRequirementsSemanticallyV1(
     originalPrompt, generatedText, createOpenAIIntentRequirementSemanticEvaluatorV1(client),
   );
-  const fallbackCount = comparison.findings.filter((finding) => finding.assessmentSource === 'fallback').length;
+  const fallbackCount = comparison.findings.filter((finding: IntentRequirementSemanticFindingV1) => finding.assessmentSource === 'fallback').length;
   const status = comparison.counts.needsReview > 0
     ? fallbackCount > 0 && comparison.counts.evaluated === 0 ? 'unavailable' : 'completed_with_review'
     : 'completed';
