@@ -290,3 +290,13 @@ export async function compareIntentRequirementsSemanticallyV1(
     findings,
   };
 }
+
+
+/** Content-free summary attached to prepare results; never contains requirement or prompt text. */
+export interface IntentRequirementSemanticSummaryV1 {
+  readonly version: typeof INTENT_REQUIREMENT_SEMANTIC_VERSION_V1;
+  readonly provider: 'openai-compatible';
+  readonly model: string;
+  readonly status: 'completed' | 'completed_with_review' | 'unavailable' | 'not_needed';
+  readonly counts: Readonly<{ total: number; preserved: number; notPreserved: number; needsReview: number; evaluated: number }>;
+}
