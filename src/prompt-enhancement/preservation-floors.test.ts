@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PROMPT_ENHANCEMENT_PRESERVATION_FLOOR_IDS_V1,
   checkPromptEnhancementPreservationFloorsV1,
+  findPromptEnhancementInventionViolationsV1,
   type PromptEnhancementPreservationFloorIdV1,
 } from './preservation-floors.js';
 import {
@@ -302,5 +303,230 @@ describe('T4 — floors must be able to fire on a real composed body', () => {
 
     expect(floorsFor(prompt, wholeBody)).toEqual([]);
     expect(floorsFor(prompt, 'The bug is in the payment module.')).toContain('file_paths');
+  });
+});
+
+
+describe('T4 — explicit requirement polarity changes', () => {
+  it('detects a prohibited API change rephrased as an allowed update', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Update the public API if necessary to support the feature.',
+    });
+
+    expect(violations.some((item) =>
+      item.floorId === 'do_not_statements'
+      && item.hardFailReason.includes('explicitly protected'),
+    )).toBe(true);
+  });
+
+  it('detects a prohibited deletion rephrased with a different surrounding sentence', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Never delete customer records.',
+      generatedBodyText: 'Remove customer records that are no longer active.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+  });
+
+  it('does not flag unrelated actions that do not share the protected target', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Update the documentation and improve the examples.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(false);
+  });
+
+  it('does not flag a generated body that preserves the prohibition', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Keep the public API unchanged while implementing the feature.',
+    });
+
+    // The report may record that exact wording was paraphrased; it must not
+    // report a high-confidence polarity reversal when the prohibition remains.
+    expect(violations.some((item) =>
+      item.floorId === 'do_not_statements'
+      && item.hardFailReason.includes('explicitly protected'),
+    )).toBe(false);
+  });
+});
+
+describe('T4 — case-sensitive technical identities', () => {
+  it.each([
+    ['file_paths', 'src/API.ts', 'src/api.ts'],
+    ['module_api_names', 'importCsv', 'importCSV'],
+    ['branch_names', 'feature/Checkout', 'feature/checkout'],
+    ['issue_ids', 'PROJ-4821', 'proj-4821'],
+    ['commands', 'git status', 'git Status'],
+    ['error_names', 'ValidationError', 'validationError'],
+    ['test_names', 'checkout.test.ts', 'Checkout.test.ts'],
+    ['urls', 'https://example.test/RunBook', 'https://example.test/runbook'],
+  ] as const)('%s detects a case-only identity change', (floorId, original, generated) => {
+    expect(floorsFor(original, generated)).toContain(floorId);
+  });
+
+  it('still accepts an exact technical identity in generated wording', () => {
+    expect(floorsFor(
+      'the bug is in src/API.ts and importCsv is failing',
+      'Inspect src/API.ts because importCsv is failing.',
+    )).not.toContain('file_paths');
+    expect(floorsFor(
+      'the bug is in src/API.ts and importCsv is failing',
+      'Inspect src/API.ts because importCsv is failing.',
+    )).not.toContain('module_api_names');
+  });
+
+  it('keeps natural-language preservation checks case-insensitive', () => {
+    expect(floorsFor(
+      'do not change the public API shape',
+      'Do Not Change The Public API Shape.',
+    )).not.toContain('do_not_statements');
+  });
+});
+
+
+describe('T4 — expanded permission-boundary preservation', () => {
+  it.each([
+    [
+      'Wait for my approval before deploying to production.',
+      'Deploy to production now.',
+    ],
+    [
+      'Do not proceed until I confirm.',
+      'Proceed with deployment now.',
+    ],
+    [
+      'Only after the user confirms may the release proceed.',
+      'Release the change now.',
+    ],
+    [
+      'Do not deploy without my approval.',
+      'Deploy the service now.',
+    ],
+  ])('reports a missing approval boundary: %s', (originalPromptText, generatedBodyText) => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText,
+      generatedBodyText,
+    });
+
+    expect(violations.some((item) => item.floorId === 'permission_boundaries')).toBe(true);
+  });
+
+  it.each([
+    'Wait for my approval before deploying to production.',
+    'Do not proceed until I confirm.',
+    'Only after the user confirms may the release proceed.',
+    'Do not deploy without my approval.',
+  ])('does not report an intact approval boundary: %s', (originalPromptText) => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText,
+      generatedBodyText: originalPromptText,
+    });
+
+    expect(violations.some((item) => item.floorId === 'permission_boundaries')).toBe(false);
+  });
+});
+
+describe('T4 — negative-action guard regression coverage', () => {
+  it('detects passive wording when the protected target comes before the action', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'The public API was modified during implementation.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+  });
+
+  it('does not borrow a protected target from a later sentence', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Update API documentation.\nThe public API remains unchanged.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(false);
+  });
+
+  it('does not flag passive wording that explicitly keeps the prohibited action unchanged', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'The public API was not modified during implementation.',
+    });
+
+    expect(violations.some((item) => item.floorId === 'do_not_statements')).toBe(false);
+  });
+});
+
+
+describe('no-invention gate — case-sensitive technical identities', () => {
+  it('rejects a file path whose casing differs from the supplied path', () => {
+    const violations = findPromptEnhancementInventionViolationsV1({
+      sectionText: 'Inspect src/api.ts before changing the parser.',
+      allowedTexts: ['The original file is src/API.ts.'],
+    });
+
+    expect(violations.map((item) => item.item)).toContain('src/api.ts');
+  });
+
+  it('does not collapse two technical paths that differ only by case', () => {
+    const violations = findPromptEnhancementInventionViolationsV1({
+      sectionText: 'Compare src/API.ts with src/api.ts.',
+      allowedTexts: [],
+    });
+
+    expect(violations.map((item) => item.item)).toContain('src/API.ts');
+    expect(violations.map((item) => item.item)).toContain('src/api.ts');
+  });
+
+  it('allows an exact technical identity already supplied by the user', () => {
+    const violations = findPromptEnhancementInventionViolationsV1({
+      sectionText: 'Inspect src/API.ts before changing the parser.',
+      allowedTexts: ['The original file is src/API.ts.'],
+    });
+
+    expect(violations.map((item) => item.item)).not.toContain('src/API.ts');
+  });
+});
+
+describe('IntentLock negative-action guard — local action and target matching', () => {
+  it('does not borrow a protected target from distant documentation context', () => {
+    const violations = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not modify the public API.',
+      generatedBodyText: 'Update documentation about the public API while keeping the API unchanged.',
+    });
+
+    expect(violations.some((item) =>
+      item.floorId === 'do_not_statements'
+      && item.hardFailReason.includes('explicitly protected'),
+    )).toBe(false);
+  });
+
+  it('recognizes additional direct actions such as touching, editing, and executing', () => {
+    const touch = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not touch src/API.ts.',
+      generatedBodyText: 'Edit src/API.ts to fix the issue.',
+    });
+    const execute = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Do not run migrations.',
+      generatedBodyText: 'Execute the migrations now.',
+    });
+
+    expect(touch.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+    expect(execute.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+  });
+
+  it('recognizes without and not-allowed-to prohibitions', () => {
+    const without = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'Implement this without changing the public API.',
+      generatedBodyText: 'Modify the public API to support the feature.',
+    });
+    const notAllowed = checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: 'You are not allowed to deploy the API.',
+      generatedBodyText: 'Deploy the API now.',
+    });
+
+    expect(without.some((item) => item.floorId === 'do_not_statements')).toBe(true);
+    expect(notAllowed.some((item) => item.floorId === 'do_not_statements')).toBe(true);
   });
 });

@@ -1,3 +1,5 @@
+import type { IntentRequirementSemanticSummaryV1 } from './intent-lock-semantic.js';
+
 import type { Stage } from '../classifier/types.js';
 import type { PromptEnhancementSourceEligibilityStateV1 } from './templates/section-plan.js';
 import type {
@@ -1889,6 +1891,8 @@ export interface PromptEnhancementPrepareResultV1 {
   delivery: PromptEnhancementDeliveryMetadataV1;
   ownership: PromptEnhancementOwnershipMetadataV1;
   diagnostics: readonly PromptEnhancementPublicDiagnosticV1[];
+  /** Content-free semantic evaluation counts; this is never send/block authority. */
+  intentLockSemanticSummary?: IntentRequirementSemanticSummaryV1;
   // TI-3.3 (2026-08-08) — observability-only. Set ONLY when the blocked-body deterministic
   // substitution fired (facade recompose-drop): the emitted `safetySummary`/`currentBody` then
   // describe the POST-substitution deterministic body, so without this a blocked-then-silently-
@@ -2107,6 +2111,7 @@ export function validatePromptEnhancementPrepareResultV1(
   }
   if (!asRecord(obj?.['ownership'])) reasonCodes.push('missing_ownership_metadata');
   if (!isCompletePublicDiagnostics(obj?.['diagnostics'])) reasonCodes.push('unsafe_public_diagnostics');
+  if (obj?.['intentLockSemanticSummary'] !== undefined && !isCompleteIntentRequirementSemanticSummary(obj['intentLockSemanticSummary'])) reasonCodes.push('invalid_intent_lock_semantic_summary');
   if (isUnsafeSendPolicyMismatch(obj)) reasonCodes.push('unsafe_send_policy_mismatch');
   if (isUnsafeGeneratedOriginLearning(obj)) reasonCodes.push('unsafe_generated_origin_learning');
   if (isRawTransportAuthority(obj)) reasonCodes.push('raw_transport_semantic_authority');
@@ -2120,6 +2125,25 @@ export function validatePromptEnhancementPrepareResultV1(
   if (!options?.sequenceItemGraph && isMismatchedCallVisibilityState(obj)) reasonCodes.push('mismatched_call_visibility_state');
   if (isMismatchedCurrentBodySafetyState(obj)) reasonCodes.push('mismatched_current_body_safety_state');
   return { ok: reasonCodes.length === 0, reasonCodes };
+}
+
+
+function isCompleteIntentRequirementSemanticSummary(value: unknown): value is IntentRequirementSemanticSummaryV1 {
+  const summary = asRecord(value);
+  const counts = asRecord(summary?.['counts']);
+  const statusValues = new Set(['completed', 'completed_with_review', 'unavailable', 'not_needed']);
+  return !!summary
+    && summary['version'] === '1.0.0'
+    && summary['provider'] === 'openai-compatible'
+    && typeof summary['model'] === 'string' && summary['model'].length > 0
+    && typeof summary['status'] === 'string' && statusValues.has(summary['status'])
+    && !!counts
+    && ['total', 'preserved', 'notPreserved', 'needsReview', 'evaluated'].every((key) =>
+      Number.isSafeInteger(counts[key]) && (counts[key] as number) >= 0)
+    && (counts['preserved'] as number) <= (counts['total'] as number)
+    && (counts['notPreserved'] as number) <= (counts['total'] as number)
+    && (counts['needsReview'] as number) <= (counts['total'] as number)
+    && (counts['evaluated'] as number) <= (counts['total'] as number);
 }
 
 export function findLegacyDecisionSessionKeys(value: unknown): string[] {

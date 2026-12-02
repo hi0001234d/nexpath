@@ -43,6 +43,9 @@ export default defineConfig({
     exclude: [
       ...configDefaults.exclude,
       'src/ext-vscode/**',
+      // This benchmark harness test uses Node's built-in node:test API, not Vitest.
+      // It is run separately with `node --test` in CI when present.
+      'Nexpath_benchmark/custom_harness/runner/agent-driver.test.mjs',
       ...(planningSubmodulePresent ? [] : NEEDS_PLANNING_SUBMODULE),
     ],
   },

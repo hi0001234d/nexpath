@@ -51,7 +51,8 @@
     "pe:body-assertion": "tsx scripts/pe-body-assertion.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "pe:intent-lock-semantic-benchmark": "tsx scripts/intent-lock-semantic-benchmark.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.100.1",

@@ -25,6 +25,8 @@ import {
   type PromptEnhancementStructuredComposerOutputV1,
 } from './compose-enhancement.js';
 import { composeStructuredComposerOutputV1 } from './llm-composer.js';
+import { evaluateIntentRequirementsWithOpenAIV1, INTENT_LOCK_SEMANTIC_EVAL_ENV_V1 } from './intent-lock-semantic-openai.js';
+import type { IntentRequirementSemanticSummaryV1 } from './intent-lock-semantic.js';
 import { decidePromptEnhancementRouteViaLlmV1, type PromptEnhancementLlmRouteDecisionV1 } from './llm-route-decision.js';
 import { isUsableLlmCredential } from '../config/credential-shape.js';
 import { resolvePromptEnhancementSequenceConfig } from '../config/PromptEnhancementConfig.js';
@@ -573,10 +575,24 @@ async function prepare(
   const sequenceSummaryEnabled = seqDeps === undefined
     ? true
     : resolvePromptEnhancementSequenceConfig(seqDeps.db, request.projectRoot).sequenceEnabled === 'on';
+  // Optional semantic diagnostics: opt-in because this adds a provider call. It reuses the
+  // configured credential, never changes send policy, and runs on the final initial LLM body only.
+  let intentLockSemanticSummary: IntentRequirementSemanticSummaryV1 | undefined;
+  if (action === undefined
+    && process.env[INTENT_LOCK_SEMANTIC_EVAL_ENV_V1] === '1'
+    && !noPopup
+    && composed.callVisibilityMode === 'llm_wording'
+    && safety.sendPolicy !== 'no_send') {
+    intentLockSemanticSummary = await evaluateIntentRequirementsWithOpenAIV1(
+      request.sourcePrompt.text,
+      composed.currentBody.text,
+    );
+  }
+
   const result = buildResult(request, enhancementId, route, planning, composed, safety, noPopup, {
     deterministicFallbackApplied,
     preSubstitutionAuthorityEscalationState,
-  }, plannerSummary, sequenceSummaryEnabled);
+  }, plannerSummary, sequenceSummaryEnabled, intentLockSemanticSummary);
   return { result, plannerItems, plannerPromptDirectives };
 }
 
@@ -617,6 +633,7 @@ function buildResult(
   // `prompt_enhancement.sequence.enabled=off` turns MPS-1 off alongside MPS-2. Defaults true so the
   // contract-typed (no-deps) callers are byte-identical to before.
   sequenceSummaryEnabled: boolean = true,
+  intentLockSemanticSummary?: IntentRequirementSemanticSummaryV1,
 ): PromptEnhancementPrepareResultV1 {
   const currentBody: PromptEnhancementCurrentBodyV1 = {
     ...composed.currentBody,
@@ -793,6 +810,7 @@ function buildResult(
       excludesPrivatePlanningLeakage: true,
     },
     diagnostics,
+    ...(intentLockSemanticSummary ? { intentLockSemanticSummary } : {}),
     // TI-3.3 (2026-08-08) — reporting-only; emitted ONLY when the deterministic substitution fired.
     ...(fallbackReport?.deterministicFallbackApplied
       ? {
