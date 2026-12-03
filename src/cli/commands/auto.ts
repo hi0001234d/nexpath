@@ -1,3 +1,4 @@
+import { hasUsableNexpathLlmCredential } from '../../config/llm-client-scope.js';
 import OpenAI from 'openai';
 import { readFileSync, existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -25,6 +26,7 @@ import type { Stage } from '../../classifier/types.js';
 import type { FlagType, Stage2TriggerResult } from '../../core/stage2.js';
 import type { StageClassifierResult } from '../../classifier/stage-classifier.js';
 import { resolveLanguage } from '../../classifier/LanguageDetector.js';
+import { cliWorkerSources, FEATURE1_TOOLS_CONFIG_KEY } from '../../context-engineering/worker/worker-client.js';
 import { insertPrompt } from '../../store/prompts.js';
 import { redactSecrets } from '../../store/redact.js';
 import { getConfig } from '../../store/config.js';
@@ -126,6 +128,14 @@ import {
   type PromptEnhancementCliHostCapabilityV1,
   type PromptEnhancementCliPopupHostLaunchResultV1,
 } from '../prompt-enhancement-host.js';
+import {
+  preparePromptEnhancementWithSections as prepareFeature1PromptEnhancement,
+  insertDeliveredItem as insertFeature1DeliveredItem,
+  normalizeProjectId as normalizeFeature1ProjectId,
+  type Feature1SelectedFact,
+} from '../../context-engineering/index.js';
+import { buildProjectMemoryRefV1, parseProjectMemoryRefV1, projectMemoryEvidenceKeyV1 } from '../../prompt-enhancement/project-memory-facts.js';
+import { buildPromptEnhancementGuidanceFactsV1 } from '../../prompt-enhancement/guidance-facts.js';
 
 /**
  * nexpath auto — orchestration command (per decision-session-ux-research.md).
@@ -1103,12 +1113,112 @@ function emphasisPhrasesForPreparedBodyV1(
   });
 }
 
+/**
+ * Adds Feature 1's selected memory to a PE request as `project_memory:` refs with the
+ * remembered text as typed evidence — the same channel every grounding producer uses.
+ */
+function withFeature1ProjectMemoryV1(
+  request: PromptEnhancementPrepareRequestV1,
+  facts: readonly Feature1SelectedFact[],
+): PromptEnhancementPrepareRequestV1 {
+  const refs: string[] = [];
+  const evidence: Record<string, { key: string; value: string; runtimePath: 'local_store'; anchorScope: 'project_root' }> = {};
+  for (const fact of facts) {
+    const ref = buildProjectMemoryRefV1({ sectionId: fact.sectionId, locked: fact.locked, kind: fact.kind, id: fact.id });
+    refs.push(ref);
+    evidence[ref] = {
+      key: projectMemoryEvidenceKeyV1(fact.kind, fact.locked),
+      value: fact.content,
+      runtimePath: 'local_store',
+      anchorScope: 'project_root',
+    };
+  }
+  return {
+    ...request,
+    sourceSignals: {
+      ...request.sourceSignals,
+      rightGoodWorkStyleEnvRuntimeRefs: [...request.sourceSignals.rightGoodWorkStyleEnvRuntimeRefs, ...refs],
+      groundingEvidenceByRef: { ...(request.sourceSignals.groundingEvidenceByRef ?? {}), ...evidence },
+    },
+  };
+}
+
+/**
+ * The Feature 1 facts the prepared popup really carries (2026-11-03). Popup sections name the
+ * writer's guidance facts (`guidance_fact:pe-fact-project-memory-4`); the writer builds those from
+ * our `project_memory:` refs in a fixed, deterministic step, so the same step on the same request
+ * gives the id → ref link. If the body names a memory fact that cannot be traced back, every fact
+ * counts as shown (the earlier behaviour), so "once per session" can never silently stop working.
+ */
+export function feature1FactsInBodyV1(
+  result: Pick<PromptEnhancementPrepareResultV1, 'currentBody'>,
+  facts: readonly Feature1SelectedFact[],
+  writerRequest?: PromptEnhancementPrepareRequestV1,
+): Feature1SelectedFact[] {
+  const refByGuidanceId = new Map<string, string>();
+  if (writerRequest) {
+    for (const g of buildPromptEnhancementGuidanceFactsV1(writerRequest)) {
+      const ref = g.sourceIds.find((id) => id.startsWith('project_memory:'));
+      if (ref) refByGuidanceId.set(g.factId, ref);
+    }
+  }
+  const shownIds = new Set<number>();
+  let untraced = false;
+  for (const section of result.currentBody?.sections ?? []) {
+    for (const ref of section.sourceIds ?? []) {
+      const parts = parseProjectMemoryRefV1(ref);
+      if (parts) shownIds.add(parts.id);
+    }
+    for (const id of section.sourceFactIds ?? []) {
+      const guidanceId = id.startsWith('guidance_fact:') ? id.slice('guidance_fact:'.length) : id;
+      if (!guidanceId.startsWith('pe-fact-project-memory-')) continue;
+      const parts = parseProjectMemoryRefV1(refByGuidanceId.get(guidanceId) ?? '');
+      if (parts) shownIds.add(parts.id);
+      else untraced = true;
+    }
+  }
+  return untraced ? [...facts] : facts.filter((f) => shownIds.has(f.id));
+}
+
+/** Same display decision the host uses before storing a pending popup (see the blink gate). */
+function promptEnhancementResultWillShowV1(result: PromptEnhancementPrepareResultV1): boolean {
+  return result.disposition !== 'no_popup_not_applicable'
+    && result.uiView.body.sendPolicy !== 'no_popup'
+    && !promptEnhancementBodyHasNoLlmWordingV1(result);
+}
+
+/**
+ * Lets an in-process host (the desktop app, through Feature 1) run the same pipeline the CLI
+ * hook runs, and receive the prepared prompt enhancement instead of a pending popup row.
+ */
+export interface RunAutoOptionsV1 {
+  host?: {
+    /** Called with the prepared body when Nexpath would show its popup. Nothing is stored for a Stop hook. */
+    onShownPromptEnhancement: (result: PromptEnhancementPrepareResultV1) => void;
+    /** Called with Feature 1's result when its memory was handed to the writer. */
+    onFeature1Memory?: (result: import('../../context-engineering/index.js').EnhancementResultWithSections) => void;
+    /** The host's own session id for Feature 1's once-per-session memory. */
+    feature1SessionId?: string;
+    /** Editor context the host knows (active file, branch, recent files) for Feature 1. */
+    feature1Context?: Partial<import('../../context-engineering/index.js').WorkspaceContext>;
+    /** v1(a): the host's own tool drivers (the desktop runs MemOS / OpenClaw / codebase-memory-mcp in-process). */
+    feature1Sources?: readonly import('../../context-engineering/index.js').SourceDriver[];
+  };
+}
+
 export async function runAuto(
   input:   AutoInput,
   store:   Store,
   openai?: OpenAI,
   promptEnhancement?: AutoPromptEnhancementIntegration,
+  options?: RunAutoOptionsV1,
 ): Promise<AutoOutcome> {
+  // Desktop session isolation guard: completely bypass the CLI auto HOOK when the Desktop App is
+  // running. The desktop itself calls in through `options.host`.
+  if (process.env.NEXPATH_DESKTOP_SESSION === '1' && !options?.host) {
+    return { outcome: 'no_action' };
+  }
+
   // MPS P1b-i (owner unit P1) — thread the live store handle + the (optional, key-gated) LLM client
   // into the PE facade so the full sequence planner can REPLACE the display-only describe splitter as
   // the source of truth for the compact sequence summary. The planner runs ONLY on sequence candidates
@@ -1127,13 +1237,88 @@ export async function runAuto(
   // (undefined on non-sequence), so no stale list can carry across preparations.
   let capturedPlannerItems: readonly PromptEnhancementSequenceItemV1[] | undefined;
   let capturedPlannerPromptDirectives: readonly PromptEnhancementSequenceOffsetRangeV1[] | undefined;
+  // Feature 1 shows memory once per session: the host's session when it has one, else Nexpath's.
+  const feature1SessionId = (): string => options?.host?.feature1SessionId ?? mgr.current.sessionId;
+  // A host gets the prepared popup body back; the CLI stores it for its Stop hook.
+  const storePendingPromptEnhancement = (row: Parameters<typeof upsertPendingPromptEnhancement>[1]): void => {
+    if (options?.host) options.host.onShownPromptEnhancement(row.result);
+    else upsertPendingPromptEnhancement(store, row);
+  };
+  let cachedF1Result: import('../../context-engineering/index.js').EnhancementResultWithSections | undefined = undefined;
+  const getF1Result = async (promptText: string, projectRoot: string): Promise<import('../../context-engineering/index.js').EnhancementResultWithSections | undefined> => {
+    if (cachedF1Result !== undefined) return cachedF1Result;
+    try {
+      // sessionId scopes Feature 1's "already delivered" dedup to this session. Without it the
+      // dedup spans every session, so a fact shown once is never shown again.
+      cachedF1Result = await prepareFeature1PromptEnhancement(
+        promptText,
+        { ...options?.host?.feature1Context, workspacePath: projectRoot, store, sessionId: feature1SessionId() },
+        // Memory only: Nexpath's writer does the writing, so no Feature 1 LLM rewrite here.
+        // v1(a): with the tools switched on, MemOS / OpenClaw / codebase-memory-mcp answer
+        // through the background worker; without them (or when it is down) this is V1.
+        {
+          recordDelivery: false,
+          skipLlmRewrite: true,
+          ...(options?.host?.feature1Sources?.length
+            ? { sources: options.host.feature1Sources }
+            : !options?.host && getConfig(store.db, FEATURE1_TOOLS_CONFIG_KEY) === 'on'
+              ? { sources: cliWorkerSources().drivers }
+              : {}),
+        },
+      );
+    } catch {
+      cachedF1Result = undefined;
+    }
+    return cachedF1Result;
+  };
+
   const preparePromptEnhancementForRunAuto: PromptEnhancementPrepareFacadeV1 = async (peRequest) => {
-    const prepared = await preparePromptEnhancementWithSequenceV1(peRequest, {
+    // Feature 1: the project memory relevant to this prompt (earlier decisions, rules, past
+    // errors) is handed to Nexpath's writer as guidance facts, so the writer words it into
+    // the enhanced prompt together with Nexpath's own guidance.
+    let f1Result: Awaited<ReturnType<typeof getF1Result>>;
+    try {
+      f1Result = await getF1Result(peRequest.sourcePrompt.text, peRequest.projectRoot);
+    } catch (f1Err) {
+      logger.debug('feature1_cli_prepare_failed', { error: String(f1Err) });
+    }
+    const f1Facts = f1Result?.isEnhanced ? f1Result.facts ?? [] : [];
+    const writerRequest = f1Facts.length > 0 ? withFeature1ProjectMemoryV1(peRequest, f1Facts) : peRequest;
+
+    const prepared = await preparePromptEnhancementWithSequenceV1(writerRequest, {
       db: store.db,
       client: openai as unknown as PromptEnhancementSequencePlannerClientV1 | undefined,
     });
     capturedPlannerItems = prepared.plannerItems;
     capturedPlannerPromptDirectives = prepared.plannerPromptDirectives;
+
+    // Mark memory as shown for this session only when Nexpath will actually show the popup,
+    // and only the facts the popup really carries: a fact the writer was given but whose
+    // section did not make the final body stays available for later prompts (2026-11-03).
+    const shownF1Facts = f1Result && prepared.result && promptEnhancementResultWillShowV1(prepared.result)
+      ? feature1FactsInBodyV1(prepared.result, f1Facts, writerRequest)
+      : [];
+    if (f1Result && shownF1Facts.length > 0) {
+      try {
+        insertFeature1DeliveredItem(store, {
+          projectRoot: normalizeFeature1ProjectId(peRequest.projectRoot),
+          sessionId: feature1SessionId(),
+          rawPrompt: peRequest.sourcePrompt.text,
+          enhancedPrompt: f1Result.enhancedPrompt,
+          isEnhanced: true,
+          stage: f1Result.stage,
+          stageConfidence: f1Result.stageConfidence,
+          injectedContextTags: shownF1Facts.map((f) => f.tag).filter((t): t is string => Boolean(t)),
+          contextTokenEstimate: f1Result.contextTokenEstimate,
+          processingTimeMs: f1Result.processingTimeMs,
+        });
+      } catch (f1Err) {
+        logger.debug('feature1_cli_delivery_record_failed', { error: String(f1Err) });
+      }
+      options?.host?.onFeature1Memory?.(f1Result);
+      logger.debug('feature1_cli_memory_to_writer', { facts: f1Facts.length });
+    }
+
     return prepared.result;
   };
 
@@ -1276,7 +1461,7 @@ export async function runAuto(
   // classifier already performs, and every consumer of `profile` already handles null.
   if (isProfileStale(mgr.current.profile, mgr.current.promptCount) &&
       mgr.current.promptHistory.length >= MIN_PROFILE_PROMPTS - 1 &&
-      (openai !== undefined || isUsableLlmCredential(process.env['OPENAI_API_KEY'] ?? ''))) {
+      (openai !== undefined || hasUsableNexpathLlmCredential())) {
     const updatedProfile = await classifyUserProfileLLM(
       mgr.current.promptHistory as import('../../core/classifier/types.js').PromptRecord[],
       mgr.current.promptCount,
@@ -1505,7 +1690,9 @@ export async function runAuto(
   ): Promise<void> => {
     // Injected boundary-test integrations keep their own single explicit path.
     if (sequencePeFallbackDone || promptEnhancement !== undefined) return;
-    if (!isPromptEnhancementSequenceShapedTextV1(input.promptText)) return;
+    const isSequenceShaped = isPromptEnhancementSequenceShapedTextV1(input.promptText);
+    // Feature 1 memory never opens a popup by itself; it only enriches one Nexpath shows.
+    if (!isSequenceShaped) return;
     sequencePeFallbackDone = true;
     await ensurePromptFactsFresh();
     const request = buildPromptEnhancementRequestForAuto({
@@ -1573,7 +1760,7 @@ export async function runAuto(
       // earn a popup. Same row, same gate as the blink fix above.
       || promptEnhancementBodyHasNoLlmWordingV1(preparation.result);
     if (!preparation.safeFallback && preparation.result && !displayDecisionIsNoPopup) {
-      upsertPendingPromptEnhancement(store, {
+      storePendingPromptEnhancement({
         projectRoot: input.projectRoot,
         sessionId:   mgr.current.sessionId,
         promptCount: mgr.current.promptCount,
@@ -1846,6 +2033,7 @@ export async function runAuto(
       resolvePromptEnhancementPopupCooldownV1(store, input.projectRoot),
     );
   let preparation: AutoPromptEnhancementPreparationResult | undefined;
+  let peDeliveredToHost = false;
   if (!pePopupCooldownActive) {
     await ensurePromptFactsFresh();
     const peIntegration = promptEnhancement ?? {
@@ -1917,7 +2105,7 @@ export async function runAuto(
       // earn a popup. Same row, same gate as the blink fix above.
       || promptEnhancementBodyHasNoLlmWordingV1(preparation.result);
     if (!preparation.safeFallback && preparation.result && !displayDecisionIsNoPopup) {
-      upsertPendingPromptEnhancement(store, {
+      storePendingPromptEnhancement({
         projectRoot: input.projectRoot,
         sessionId:   mgr.current.sessionId,
         promptCount: mgr.current.promptCount,
@@ -1931,6 +2119,7 @@ export async function runAuto(
         // Display only: the popup may draw these louder, and the agent never sees the difference.
         emphasisPhrases: emphasisPhrasesForPreparedBodyV1(preparation.result, peIntegration.request),
       });
+      peDeliveredToHost = true;
       const handoffPresent = Boolean(preparation.result.uiView.handoffAndSequenceSummary);
       logger.debug('pending_prompt_enhancement_stored', {
         projectRoot: input.projectRoot,
@@ -1967,6 +2156,21 @@ export async function runAuto(
         mgr.markPendingPopupChargeV1(store, mgr.current.promptCount, [dedupKey, firedDedupKey]);
       }
     }
+  }
+
+  // In-process Desktop host: never burn cooldown/dedup when PE was suppressed, and skip
+  // CLI Stop-hook pinch-label LLM generation & pending_advisories persistence.
+  if (options?.host) {
+    if (!peDeliveredToHost) {
+      logger.info('pipeline_outcome', { outcome: 'no_action', reason: 'host_pe_not_shown' });
+      return { outcome: 'no_action' };
+    }
+    mgr.markDecisionSessionFired(store, firedDedupKey);
+    mgr.markAdvisoryFired(store);
+    mgr.markPromptEnhancementPopupShown(store);
+    mgr.chargeShownPopupV1(store, mgr.current.promptCount, firedKey);
+    logger.info('pipeline_outcome', { outcome: 'pending', host: true });
+    return { outcome: 'pending' };
   }
 
   // keeps legacy Decision Session bookkeeping after preparation; PE preparation
