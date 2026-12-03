@@ -17,7 +17,7 @@ import type { InsertContextMemoryInput } from '../types/context-engineering.js';
 import { hashProjectPath, normalizeProjectId } from '../core/project-scope.js';
 import type { SourceCandidate, SourceDriver, SourceQuery } from './source-driver.js';
 import { words as unicodeWords } from '../core/unicode-text.js';
-import { bundledModelsDir } from './meaning-driver.js';
+import { bundledModelsDir, hasNativeOnnxBinding } from './meaning-driver.js';
 
 export const MEMOS_AGENT = 'nexpath';
 
@@ -89,6 +89,8 @@ export interface MemosDriverOptions {
   bridge: HostLlmBridge;
   /** Starts MemOS for one project folder (default: the installed package). Injected in tests. */
   boot?: (home: string, bridge: HostLlmBridge) => Promise<MemosCoreLike>;
+  /** Overrides native ONNX binding check (for unit tests). */
+  hasNativeBinding?: () => boolean;
   /** Hits below this MemOS relevance are not offered (default 0.4, our ranker's floor). */
   minScore?: number;
   /** Projects kept open at once; the least recently used one is closed (default 2). */
@@ -158,8 +160,13 @@ export class MemosDriver implements SourceDriver {
     return (this.options.now ?? Date.now)();
   }
 
-  /** False only for a while after MemOS failed to start; a project's MemOS starts on demand. */
+  private nativeRuntimeAvailable(): boolean {
+    return Boolean(this.options.boot) || (this.options.hasNativeBinding ?? hasNativeOnnxBinding)();
+  }
+
+  /** False only for a while after MemOS failed to start (or when native ONNX binding is absent); a project's MemOS starts on demand. */
   async available(): Promise<boolean> {
+    if (!this.nativeRuntimeAvailable()) return false;
     return !(this.failedAt > 0 && this.now() - this.failedAt < RETRY_AFTER_MS);
   }
 
@@ -276,7 +283,7 @@ export class MemosDriver implements SourceDriver {
   }
 
   private start(root: string): Promise<MemosCoreLike | undefined> {
-    if (this.closed) return Promise.resolve(undefined);
+    if (this.closed || !this.nativeRuntimeAvailable()) return Promise.resolve(undefined);
     const existing = this.projects.get(root);
     if (existing?.core) {
       existing.lastUsed = this.now();
