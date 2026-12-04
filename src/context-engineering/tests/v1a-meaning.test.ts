@@ -69,6 +69,23 @@ describe('MeaningDriver', () => {
     expect(attempts).toBe(1);
   });
 
+  it('retries on transient load errors until load succeeds', async () => {
+    let attempts = 0;
+    const d = new MeaningDriver({
+      load: async () => {
+        attempts++;
+        if (attempts === 1) throw new Error('ECONNRESET network glitch');
+        return fake;
+      },
+    });
+    expect(await d.available()).toBe(false);
+    await tick();
+    expect(await d.available()).toBe(false);
+    await tick();
+    expect(attempts).toBe(2);
+    expect(await d.available()).toBe(true);
+  });
+
   it('detects missing darwin/x64 native ONNX bindings and loads WASM fallback when model is bundled', async () => {
     expect(hasNativeOnnxBinding('darwin', 'x64')).toBe(false);
     expect(hasNativeOnnxBinding('darwin', 'arm64')).toBe(true);

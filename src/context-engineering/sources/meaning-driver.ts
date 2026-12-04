@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { SourceCandidate, SourceDriver, SourceQuery } from './source-driver.js';
 import { scriptShare } from '../core/unicode-text.js';
 
@@ -71,9 +71,13 @@ export class MeaningDriver implements SourceDriver {
         .then((embed) => {
           this.embed = embed;
         })
-        .catch(() => {
-          // Stop retrying on every prompt when native/WASM embedder initialization fails.
-          this.loadFailed = true;
+        .catch((err) => {
+          // Stop retrying on permanent missing-binary/model errors; allow transient errors to retry.
+          if (isPermanentLoadError(err)) {
+            this.loadFailed = true;
+          } else {
+            this.loading = undefined;
+          }
         });
     }
     return false;
@@ -192,6 +196,17 @@ function resolveModelOnnxPath(cacheDir?: string): string | undefined {
   return existsSync(cached) ? cached : undefined;
 }
 
+function isPermanentLoadError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    message.includes('onnxruntime_binding') ||
+    message.includes('onnxruntime-node') ||
+    message.includes('ONNX model file not found') ||
+    message.includes('Cannot find module') ||
+    message.includes('ERR_MODULE_NOT_FOUND')
+  );
+}
+
 /**
  * Fallback WASM embedder via `onnxruntime-web` for platforms lacking native `onnxruntime-node`
  * bindings (such as Intel Macs `darwin/x64`), producing identical 384-dim unit vectors.
@@ -200,7 +215,7 @@ export async function loadWasmEmbedder(cacheDir?: string): Promise<Embedder> {
   const req = createRequire(import.meta.url);
   const entry = req.resolve('@huggingface/transformers');
   const hfRequire = createRequire(entry);
-  const ortWeb = (await import(hfRequire.resolve('onnxruntime-web'))) as {
+  const ortWeb = (await import(pathToFileURL(hfRequire.resolve('onnxruntime-web')).href)) as {
     env: { wasm: { numThreads?: number } };
     Tensor: new (type: string, data: unknown, dims: readonly number[]) => unknown;
     InferenceSession: {
@@ -212,7 +227,7 @@ export async function loadWasmEmbedder(cacheDir?: string): Promise<Embedder> {
   };
   ortWeb.env.wasm.numThreads = 1;
 
-  const hf = (await import(entry)) as {
+  const hf = (await import(pathToFileURL(entry).href)) as {
     env: { cacheDir?: string; allowRemoteModels?: boolean; localModelPath?: string };
     AutoTokenizer: { from_pretrained: (model: string, opts?: Record<string, unknown>) => Promise<(text: string, opts: Record<string, unknown>) => Promise<Record<string, { type: string; data: unknown; dims: readonly number[] }>>> };
   };
