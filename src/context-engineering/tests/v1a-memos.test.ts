@@ -211,6 +211,15 @@ describe('MemosDriver', () => {
     expect(attempts).toBe(2);
     await driver.close();
   });
+
+  it('degrades cleanly (available()=false, capture()=undefined) when native ONNX binding is absent', async () => {
+    const driver = new MemosDriver({ home: '/unused', bridge, hasNativeBinding: () => false });
+    expect(await driver.available()).toBe(false);
+    expect(await driver.search({ prompt: 'hello', projectRoot: '/repo/a' }, Date.now() + 500)).toEqual([]);
+    expect(await driver.capture({ projectRoot: '/repo/a', sessionId: 's1', prompt: 'hi', response: 'ok', ts: Date.now() })).toBeUndefined();
+    expect(await driver.learnedRules('/repo/a')).toEqual([]);
+    await driver.close();
+  });
 });
 
 describe.runIf(process.env.NEXPATH_MEMOS_E2E === '1')('real MemOS (installed package)', () => {

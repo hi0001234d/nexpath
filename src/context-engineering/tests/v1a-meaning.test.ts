@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { MeaningDriver, MEANING_MIN_SCORE, isMeaningModelInstalled, type Embedder } from '../sources/meaning-driver.js';
+import { MeaningDriver, MEANING_MIN_SCORE, isMeaningModelInstalled, hasNativeOnnxBinding, loadWasmEmbedder, bundledModelsDir, type Embedder } from '../sources/meaning-driver.js';
 import { selectCandidates } from '../sources/candidate-filter.js';
 import { rankAndAllocateBudget } from '../retrieval/budget-ranker.js';
 import type { ContextMemoryRow } from '../types/context-engineering.js';
@@ -52,6 +52,50 @@ describe('MeaningDriver', () => {
     await tick();
     await tick();
     expect((await d.search({ prompt: 'redis', projectRoot: '/p', mapFacts: [...facts, { id: 2, content: 'Redis cluster has 3 nodes.' }] }, Date.now() + 1000)).map((c) => c.mapRowId).sort()).toEqual([1, 2]);
+  });
+
+  it('stops retrying when the embedder fails to load permanently', async () => {
+    let attempts = 0;
+    const d = new MeaningDriver({
+      load: async () => {
+        attempts++;
+        throw new Error("Cannot find module '.../darwin/x64/onnxruntime_binding.node'");
+      },
+    });
+    expect(await d.available()).toBe(false);
+    await tick();
+    expect(await d.available()).toBe(false);
+    await tick();
+    expect(attempts).toBe(1);
+  });
+
+  it('retries on transient load errors until load succeeds', async () => {
+    let attempts = 0;
+    const d = new MeaningDriver({
+      load: async () => {
+        attempts++;
+        if (attempts === 1) throw new Error('ECONNRESET network glitch');
+        return fake;
+      },
+    });
+    expect(await d.available()).toBe(false);
+    await tick();
+    expect(await d.available()).toBe(false);
+    await tick();
+    expect(attempts).toBe(2);
+    expect(await d.available()).toBe(true);
+  });
+
+  it('detects missing darwin/x64 native ONNX bindings and loads WASM fallback when model is bundled', async () => {
+    expect(hasNativeOnnxBinding('darwin', 'x64')).toBe(false);
+    expect(hasNativeOnnxBinding('darwin', 'arm64')).toBe(true);
+    if (bundledModelsDir()) {
+      const embed = await loadWasmEmbedder();
+      const vec = await embed('why is the tax zero for some carts');
+      expect(vec.length).toBe(384);
+      const norm = Math.hypot(...vec);
+      expect(norm).toBeCloseTo(1, 3);
+    }
   });
 });
 
