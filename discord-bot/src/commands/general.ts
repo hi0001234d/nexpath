@@ -10,6 +10,8 @@ import {
 import { command } from '../types';
 import type { BotCommand } from '../types';
 
+const startedAt = Date.now();
+
 export const GENERAL_COMMANDS: BotCommand[] = [
   command(
     new SlashCommandBuilder()
@@ -167,5 +169,3 @@ export const GENERAL_COMMANDS: BotCommand[] = [
     },
   ),
 ];
-
-const startedAt = Date.now();
