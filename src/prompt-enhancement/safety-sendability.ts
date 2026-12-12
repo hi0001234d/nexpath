@@ -1,6 +1,17 @@
 import { findPromptEnhancementNounPurposeFindingsV1 } from './noun-purpose-transposition.js';
 import { findPromptEnhancementInternalVocabularyLeaksV1 } from './internal-vocabulary-leak.js';
-import { findPromptEnhancementInventionViolationsV1 } from './preservation-floors.js';
+import {
+  checkPromptEnhancementPreservationFloorsV1,
+  findPromptEnhancementInventionViolationsV1,
+} from './preservation-floors.js';
+import {
+  createIntentLockReportV1,
+  type IntentLockReportV1,
+} from './intent-lock.js';
+import {
+  analyzeIntentRequirementsV1,
+  type IntentRequirementAnalysisV1,
+} from './intent-lock-requirements.js';
 import {
   promptEnhancementSensitiveActionClearedForTextV1,
   isPromptEnhancementTypedSensitiveActionVerdictV1,
@@ -119,6 +130,10 @@ export interface PromptEnhancementSafetyValidationResult {
   sendPolicy: PromptEnhancementSendPolicy;
   fallbackMode: PromptEnhancementFallbackMode;
   sensitiveActionFindings: readonly PromptEnhancementSensitiveActionFinding[];
+  /** Structured, local report of original-prompt requirements lost by composition. */
+  intentLockReport: IntentLockReportV1;
+  /** Typed requirement candidates and phrase-evidence analysis for review. */
+  intentRequirementAnalysis: IntentRequirementAnalysisV1;
   failures: readonly PromptEnhancementValidationFailureV1[];
   publicDiagnostics: readonly {
     category: PromptEnhancementPublicDiagnosticCategory;
@@ -296,6 +311,46 @@ export function validatePromptEnhancementSafety(
   const generatedSpanRefIds = generatedSpanRefs(input.currentBody);
   const generatedSourceRefIds = generatedSourceRefs(input.currentBody);
   const affectedActionIds = input.actionType ? [`${input.currentBody.currentBodyId}:action:${input.actionType}`] : [];
+
+  // IntentLock reuses the existing eighteen-floor detector. The report remains
+  // available for review even when the user edits the generated text; Nexpath's
+  // owner policy still prevents content judgements from blocking those edits.
+  const intentLockReport = createIntentLockReportV1(
+    checkPromptEnhancementPreservationFloorsV1({
+      originalPromptText: input.currentBody.originalPromptText,
+      generatedBodyText,
+    }),
+  );
+  // The v2 candidate analysis is diagnostic only. Missing phrase matches are
+  // review signals and must never independently block sending: paraphrases need
+  // semantic judgment, not a lexical false positive.
+  const intentRequirementAnalysis = analyzeIntentRequirementsV1(
+    input.currentBody.originalPromptText,
+    generatedBodyText,
+  );
+  if (!suppressEditContentJudgements) {
+    // Missing a verbatim floor phrase is useful diagnostic evidence, but it is
+    // not by itself proof that the generated prompt reverses the user's intent.
+    // Only the high-confidence polarity detector may block here. This keeps
+    // ordinary paraphrases and planning/review prompts sendable while still
+    // blocking an explicit "do not X" -> "X is allowed" contradiction.
+    const blockingIntentViolations = intentLockReport.violations.filter((violation) =>
+      violation.ruleId === 'do_not_statements'
+      && violation.explanation.startsWith('Generated body appears to authorize "')
+      && violation.explanation.includes('explicitly protected by the original prohibition.'),
+    );
+    for (const violation of blockingIntentViolations) {
+      failures.push(failure({
+        failureCode: `intent_lock:${violation.ruleId}`,
+        stage: 'composer_output',
+        affectedSectionIds: generatedSectionIds(input.currentBody),
+        affectedBodySpanRefs: generatedSpanRefIds,
+        affectedSourceRefIds: generatedSourceRefIds,
+        affectedActionIds,
+        publicSafeReasonCategory: 'validation_failed',
+      }));
+    }
+  }
 
   // Built ONCE, with the naming resolved from the same typed verdict the composer resolved it
   // from, then CARRIED to every site that must remove or match this exact sentence — the two
@@ -582,6 +637,8 @@ export function validatePromptEnhancementSafety(
     sendPolicy,
     fallbackMode,
     sensitiveActionFindings,
+    intentLockReport,
+    intentRequirementAnalysis,
     failures,
     publicDiagnostics: failures.map((candidate) => ({
       category: candidate.publicSafeReasonCategory,
@@ -633,6 +690,11 @@ function originalOnlyValidationResult(
     sendPolicy: 'send_original',
     fallbackMode,
     sensitiveActionFindings,
+    intentLockReport: createIntentLockReportV1([]),
+    intentRequirementAnalysis: analyzeIntentRequirementsV1(
+      input.currentBody.originalPromptText,
+      input.currentBody.originalPromptText,
+    ),
     failures: [],
     publicDiagnostics: [
       {

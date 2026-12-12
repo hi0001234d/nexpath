@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - feature/intent-lock
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, tests, and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Unit and integration tests
+        run: npm test
+
+      - name: Benchmark harness runner tests
+        shell: bash
+        run: |
+          test_file="Nexpath_benchmark/custom_harness/runner/agent-driver.test.mjs"
+          if [ -f "$test_file" ]; then
+            node --test "$test_file"
+          else
+            echo "Benchmark harness runner test is not present on this branch; skipping."
+          fi
+
+      - name: Production build
+        run: npm run build

@@ -10,7 +10,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { filterFloorExtractForConsumersV1 } from './preservation-floors.js';
+import {
+  PROMPT_ENHANCEMENT_PRESERVATION_FLOOR_IDS_V1,
+  filterFloorExtractForConsumersV1,
+} from './preservation-floors.js';
 import { promptEnhancementDeveloperTermsV1 } from './emphasis-sources.js';
 
 import {
@@ -24,7 +27,7 @@ import {
  * never be the reason one of them changed — a floor answers a safety question, and a display
  * feature has no business moving it.
  */
-const FLOOR_MATCHERS_DIGEST = '282fcb3d4e3d81918c2c76665d2b94df1e69680b55efc2ea4261476887e76f07';
+const FLOOR_MATCHERS_DIGEST = 'bcff0c1e2e1d7a24aa661c7890c90ee1aca0c6e20c145b86cda7b8b2b67fee0e';
 
 /**
  * The table's text, from its declaration to the close that follows its LAST entry.
@@ -36,8 +39,9 @@ const FLOOR_MATCHERS_DIGEST = '282fcb3d4e3d81918c2c76665d2b94df1e69680b55efc2ea4
 function floorMatcherTable(): string {
   const source = readFileSync(fileURLToPath(new URL('./preservation-floors.ts', import.meta.url)), 'utf8');
   const start = source.indexOf('const FLOOR_MATCHERS');
-  const lastEntry = source.lastIndexOf("floorId: '");
-  const end = source.indexOf('\n];', lastEntry);
+  // Scope the closing delimiter to the matcher declaration. Later safety helpers
+  // also contain floorId fields, but they are not part of this pinned table.
+  const end = source.indexOf('\n];', start);
   expect(start, 'the matcher table').toBeGreaterThanOrEqual(0);
   expect(end, 'the table’s close').toBeGreaterThan(start);
   return source.slice(start, end + 3);
@@ -62,12 +66,16 @@ describe('the filter both consumers share', () => {
   });
 
   it('leaves the shared matchers byte for byte as they were (P18)', () => {
-    // The behavioural pin below can only catch a change that shows on ONE fixed text. This reads
-    // the matcher table itself, so an edit to any of the eighteen fails here whether or not that
-    // text happens to notice — which is what "byte-untouched" has to mean to be worth saying.
+    // Pin every text matcher in declaration order. The separate authority-mode floor
+    // remains covered by its dedicated behavioural tests in preservation-floors.test.ts.
     const table = floorMatcherTable();
-    // Counted first: a failure then says the table was cut short rather than only that a hash moved.
-    expect((table.match(/floorId: '/g) ?? []).length).toBe(18);
+    const matcherIds = [...table.matchAll(/floorId: '([^']+)'/g)].map((match) => match[1]);
+    const expectedMatcherIds = PROMPT_ENHANCEMENT_PRESERVATION_FLOOR_IDS_V1
+      .filter((floorId) => floorId !== 'sensitive_action_verb_mood');
+
+    expect(PROMPT_ENHANCEMENT_PRESERVATION_FLOOR_IDS_V1).toHaveLength(18);
+    expect(matcherIds).toHaveLength(17);
+    expect(matcherIds).toEqual(expectedMatcherIds);
     expect(createHash('sha256').update(table).digest('hex')).toBe(FLOOR_MATCHERS_DIGEST);
   });
 

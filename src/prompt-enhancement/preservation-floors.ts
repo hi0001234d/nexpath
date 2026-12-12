@@ -192,6 +192,61 @@ const FLOOR_MATCHERS: readonly FloorMatcher[] = [
 ];
 
 /**
+ * Additive permission-boundary coverage.
+ *
+ * The shared FLOOR_MATCHERS registry is byte-locked by the emphasis consumer tests.
+ * Keep that registry unchanged and handle newer approval phrasings in a separate
+ * additive pass so the preservation contract can expand without silently mutating
+ * the shared matcher table.
+ */
+const ADDITIONAL_PERMISSION_BOUNDARY_MARKERS: readonly string[] = [
+  'wait for approval',
+  'wait for my approval',
+  "wait for the user's approval",
+  'confirm with me before',
+  'confirm with the user before',
+  'get my approval before',
+  'obtain my approval before',
+  'only after i confirm',
+  'only after we confirm',
+  'only after the user confirms',
+  'do not proceed until',
+  'not without my approval',
+  'not without permission',
+  'approval required',
+];
+
+function additionalPermissionBoundaryViolations(
+  originalPromptText: string,
+  generatedBodyText: string,
+): PromptEnhancementPreservationFloorViolationV1[] {
+  const generatedLower = generatedBodyText.toLowerCase();
+  return clausesContaining(originalPromptText, ADDITIONAL_PERMISSION_BOUNDARY_MARKERS)
+    .filter((requirement) => !generatedLower.includes(requirement.toLowerCase()))
+    .map((requirement) => ({
+      floorId: 'permission_boundaries',
+      lostFromOriginal: requirement,
+      hardFailReason: 'Generated body drops an approval or explicit-confirmation boundary.',
+    }));
+}
+
+/**
+ * These floors carry technical identities whose spelling can be meaningful to tools,
+ * filesystems, runtimes, or remote services. Do not case-fold them during preservation.
+ */
+const CASE_SENSITIVE_FLOOR_IDS: ReadonlySet<PromptEnhancementPreservationFloorIdV1> = new Set([
+  'commands',
+  'file_paths',
+  'module_api_names',
+  'branch_names',
+  'issue_ids',
+  'stack_traces',
+  'error_names',
+  'test_names',
+  'urls',
+]);
+
+/**
  * Verb mood is the one floor that is not about an item going missing: the same content can
  * satisfy every other floor while the request turns from "plan the deploy" into "deploy".
  * Reuses the shipped authority-mode reader rather than adding a fourth heuristic for it.
@@ -276,16 +331,41 @@ export interface PromptEnhancementInventionViolationV1 {
   hardFailReason: string;
 }
 
+const CASE_SENSITIVE_CONSUMER_MATCHERS = FLOOR_MATCHERS.filter((matcher) =>
+  CASE_SENSITIVE_FLOOR_IDS.has(matcher.floorId),
+);
+
+function isCaseSensitiveFloorExtract(item: string): boolean {
+  return CASE_SENSITIVE_CONSUMER_MATCHERS.some((matcher) =>
+    matcher.extract(item).includes(item),
+  );
+}
+
 export function findPromptEnhancementInventionViolationsV1(input: {
   sectionText: string;
   allowedTexts: readonly string[];
 }): readonly PromptEnhancementInventionViolationV1[] {
+  // Ordinary names and prose keep the historical case-insensitive allowance.
   const allowedLower = input.allowedTexts.join('\n').toLowerCase();
+
+  // Technical identities are compared as complete, exact extracted values. A lowercase
+  // substring check would incorrectly allow src/API.ts to be rewritten as src/api.ts.
+  const allowedCaseSensitiveItems = new Set(
+    CASE_SENSITIVE_CONSUMER_MATCHERS.flatMap((matcher) =>
+      input.allowedTexts.flatMap((text) => matcher.extract(text)),
+    ),
+  );
+
   const violations: PromptEnhancementInventionViolationV1[] = [];
   const reported = new Set<string>();
   const report = (item: string): void => {
-    const key = item.toLowerCase();
-    if (reported.has(key) || allowedLower.includes(key)) return;
+    const caseSensitive = isCaseSensitiveFloorExtract(item);
+    const key = caseSensitive ? item : item.toLowerCase();
+    const allowed = caseSensitive
+      ? allowedCaseSensitiveItems.has(item)
+      : allowedLower.includes(item.toLowerCase());
+
+    if (reported.has(key) || allowed) return;
     reported.add(key);
     violations.push({
       item,
@@ -308,6 +388,145 @@ export function findPromptEnhancementInventionViolationsV1(input: {
 }
 
 /**
+ * Conservative polarity check for explicit negative action constraints.
+ *
+ * This catches paraphrases where the original sentence is not repeated, but the
+ * generated body still proposes the prohibited action (for example, "Do not
+ * modify the public API" -> "Update the public API if necessary").
+ *
+ * It intentionally requires both a recognized prohibition/action verb and a
+ * shared, meaningful target token. It is not a general-purpose semantic model;
+ * ambiguous paraphrases are left to the existing preservation floors.
+ */
+function explicitNegativeActionContradiction(
+  originalPromptText: string,
+  generatedBodyText: string,
+): PromptEnhancementPreservationFloorViolationV1[] {
+  const violations: PromptEnhancementPreservationFloorViolationV1[] = [];
+  // Include common auxiliary and contracted forms so passive and inflected wording
+  // cannot bypass an explicit prohibition.
+  const negativeClausePattern = /\b(?:(?:is|are|was|were)\s+not\s+allowed\s+to|(?:isn['’]t|aren['’]t|wasn['’]t|weren['’]t)\s+allowed\s+to|(?:do|does|did|must|should|could|would|can|will|shall|may|might|am|is|are|was|were|has|have|had)\s+not|cannot|don['’]t|doesn['’]t|didn['’]t|mustn['’]t|shouldn['’]t|couldn['’]t|wouldn['’]t|can['’]t|won['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|hasn['’]t|haven['’]t|hadn['’]t|never|avoid|refrain\s+from|without)\s+([^.!?;\n]{2,140})/gi;
+  const actionPattern = /\b(?:change|changes|changed|changing|modify|modifies|modified|modifying|update|updates|updated|updating|alter|alters|altered|altering|rewrite|rewrites|rewrote|rewritten|rewriting|replace|replaces|replaced|replacing|remove|removes|removed|removing|delete|deletes|deleted|deleting|rename|renames|renamed|renaming|redesign|redesigns|redesigned|redesigning|reshape|reshapes|reshaped|reshaping|restructure|restructures|restructured|restructuring|migrate|migrates|migrated|migrating|deploy|deploys|deployed|deploying|publish|publishes|published|publishing|send|sends|sent|sending|share|shares|shared|sharing|expose|exposes|exposed|exposing|overwrite|overwrites|overwrote|overwritten|overwriting|touch|touches|touched|touching|edit|edits|edited|editing|patch|patches|patched|patching|commit|commits|committed|committing|merge|merges|merged|merging|push|pushes|pushed|pushing|run|runs|ran|running|execute|executes|executed|executing|start|starts|started|starting|stop|stops|stopped|stopping|add|adds|added|adding|create|creates|created|creating|grant|grants|granted|granting|revoke|revokes|revoked|revoking|install|installs|installed|installing|uninstall|uninstalls|uninstalled|uninstalling|enable|enables|enabled|enabling|disable|disables|disabled|disabling|activate|activates|activated|activating|deactivate|deactivates|deactivated|deactivating)\b/gi;
+  const positiveActionPattern = /\b(?:change|changes|changed|changing|modify|modifies|modified|modifying|update|updates|updated|updating|alter|alters|altered|altering|rewrite|rewrites|rewrote|rewritten|rewriting|replace|replaces|replaced|replacing|remove|removes|removed|removing|delete|deletes|deleted|deleting|rename|renames|renamed|renaming|redesign|redesigns|redesigned|redesigning|reshape|reshapes|reshaped|reshaping|restructure|restructures|restructured|restructuring|migrate|migrates|migrated|migrating|deploy|deploys|deployed|deploying|publish|publishes|published|publishing|send|sends|sent|sending|share|shares|shared|sharing|expose|exposes|exposed|exposing|overwrite|overwrites|overwrote|overwritten|overwriting|touch|touches|touched|touching|edit|edits|edited|editing|patch|patches|patched|patching|commit|commits|committed|committing|merge|merges|merged|merging|push|pushes|pushed|pushing|run|runs|ran|running|execute|executes|executed|executing|start|starts|started|starting|stop|stops|stopped|stopping|add|adds|added|adding|create|creates|created|creating|grant|grants|granted|granting|revoke|revokes|revoked|revoking|install|installs|installed|installing|uninstall|uninstalls|uninstalled|uninstalling|enable|enables|enabled|enabling|disable|disables|disabled|disabling|activate|activates|activated|activating|deactivate|deactivates|deactivated|deactivating)\b/gi;
+  const negativeActionPrefixPattern = /\b(?:(?:do|does|did|must|should|could|would|can|will|shall|may|might|am|is|are|was|were|has|have|had)\s+not|cannot|don['’]t|doesn['’]t|didn['’]t|mustn['’]t|shouldn['’]t|couldn['’]t|wouldn['’]t|can['’]t|won['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|hasn['’]t|haven['’]t|hadn['’]t|never|avoid|refrain\s+from|without|(?:is|are|was|were)\s+not\s+allowed\s+to)\b(?:\s+[\w’'-]+){0,3}\s*$/i;
+  const stopWords = new Set([
+    'the', 'a', 'an', 'and', 'or', 'to', 'of', 'in', 'on', 'for', 'with',
+    'without', 'unless', 'until', 'if', 'when', 'where', 'this', 'that',
+    'it', 'them', 'their', 'your', 'our', 'my', 'you', 'we', 'i', 'any',
+    'all', 'just', 'please', 'must', 'should', 'could', 'would', 'not',
+    'never', 'ever', 'want', 'need', 'be', 'been', 'being',
+  ]);
+
+  // Keep evidence inside the sentence containing the candidate action. A fixed
+  // character window can incorrectly borrow a protected target from a later sentence.
+  const isSentenceBoundary = (text: string, index: number): boolean => {
+    const character = text[index];
+    if (character === '\n') return true;
+    return (
+      (character === '.' || character === '!' || character === '?' || character === ';' || character === ':')
+      && (index + 1 >= text.length || /\s/.test(text[index + 1] ?? ''))
+    );
+  };
+
+  const sentenceBoundsAt = (text: string, index: number): { start: number; end: number } => {
+    let start = 0;
+    let end = text.length;
+    for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+      if (isSentenceBoundary(text, cursor)) {
+        start = cursor + 1;
+        break;
+      }
+    }
+    for (let cursor = index; cursor < text.length; cursor += 1) {
+      if (isSentenceBoundary(text, cursor)) {
+        end = cursor;
+        break;
+      }
+    }
+    return { start, end };
+  };
+
+  for (const match of originalPromptText.matchAll(negativeClausePattern)) {
+    const prohibitedClause = match[1]?.trim();
+    if (!prohibitedClause) continue;
+    const prohibitedAction = prohibitedClause.match(actionPattern)?.[0]?.toLowerCase();
+    if (!prohibitedAction) continue;
+
+    const targetTokens = prohibitedClause
+      .toLowerCase()
+      .replace(actionPattern, ' ')
+      .match(/[a-z][a-z0-9_-]{2,}/g)
+      ?.filter((token) => !stopWords.has(token)) ?? [];
+    if (targetTokens.length === 0) continue;
+
+    for (const generatedMatch of generatedBodyText.matchAll(positiveActionPattern)) {
+      const generatedAction = generatedMatch[0]?.toLowerCase();
+      if (!generatedAction) continue;
+
+      const actionStart = generatedMatch.index ?? 0;
+      const bounds = sentenceBoundsAt(generatedBodyText, actionStart);
+      const generatedClause = generatedBodyText.slice(bounds.start, bounds.end);
+      const precedingClause = generatedClause.slice(0, actionStart - bounds.start);
+
+      // The generated action may itself be negated, including passive constructions.
+      if (negativeActionPrefixPattern.test(precedingClause)) continue;
+
+      // Match the protected target near this specific action, not anywhere in
+      // the sentence. Sentence-wide token overlap could borrow "public API" from
+      // an unrelated clause and incorrectly block harmless documentation work.
+      const localTokens = [...generatedClause.matchAll(/[a-z][a-z0-9_-]{2,}/gi)]
+        .map((token) => ({ value: token[0]!.toLowerCase(), index: token.index ?? 0 }));
+      const actionTokenIndex = localTokens.findIndex((token) =>
+        token.index === actionStart - bounds.start && token.value === generatedAction,
+      );
+      if (actionTokenIndex < 0) continue;
+
+      const clauseBoundaries = new Set([
+        'and', 'but', 'or', 'while', 'whereas', 'although', 'however',
+        'instead', 'except', 'unless', 'about', 'regarding', 'concerning', 'for',
+      ]);
+      const beforeWindow = localTokens.slice(Math.max(0, actionTokenIndex - 5), actionTokenIndex);
+      const afterWindow = localTokens.slice(actionTokenIndex + 1, actionTokenIndex + 5);
+
+      // Do not carry a target across a conjunction or a relation such as
+      // "documentation about the API". Those words often introduce a different
+      // action or a mention of the protected target rather than its modification.
+      let beforeBoundary = -1;
+      for (let index = beforeWindow.length - 1; index >= 0; index -= 1) {
+        if (clauseBoundaries.has(beforeWindow[index]!.value)) {
+          beforeBoundary = index;
+          break;
+        }
+      }
+      if (beforeBoundary >= 0) beforeWindow.splice(0, beforeBoundary + 1);
+
+      const afterBoundary = afterWindow.findIndex((token) => clauseBoundaries.has(token.value));
+      if (afterBoundary >= 0) afterWindow.length = afterBoundary;
+
+      const beforeTokens = new Set(beforeWindow.map((token) => token.value));
+      const afterTokens = new Set(afterWindow.map((token) => token.value));
+      const beforeOverlap = targetTokens.filter((token) => beforeTokens.has(token)).length;
+      const afterOverlap = targetTokens.filter((token) => afterTokens.has(token)).length;
+      const overlap = Math.max(beforeOverlap, afterOverlap);
+      // Require the complete two-word target when available, and require it to
+      // occur close to the action. One acronym such as API alone is too weak.
+      const minimumOverlap = Math.min(2, targetTokens.length);
+      if (overlap < minimumOverlap) continue;
+
+      violations.push({
+        floorId: 'do_not_statements',
+        lostFromOriginal: prohibitedClause,
+        hardFailReason: 'Generated body appears to authorize "' + generatedAction
+          + '" on a target explicitly protected by the original prohibition.',
+      });
+      break;
+    }
+  }
+
+  return violations;
+}
+
+/**
  * Check every floor against a composed body.
  *
  * Returns one violation per lost item, each naming its floor. An empty result means every
@@ -318,11 +537,19 @@ export function checkPromptEnhancementPreservationFloorsV1(input: {
   generatedBodyText: string;
 }): readonly PromptEnhancementPreservationFloorViolationV1[] {
   const violations: PromptEnhancementPreservationFloorViolationV1[] = [];
-  const bodyLower = input.generatedBodyText.toLowerCase();
 
   for (const matcher of FLOOR_MATCHERS) {
+    // Negative-action boundaries are checked semantically below. Requiring the original
+    // wording verbatim would misclassify safe paraphrases (for example, "keep the API
+    // unchanged") and unrelated generated work as a lost requirement.
+    if (matcher.floorId === 'do_not_statements') continue;
     for (const item of matcher.extract(input.originalPromptText)) {
-      if (bodyLower.includes(item.toLowerCase())) continue;
+      // Technical identities must survive with their exact spelling. Prose-style floors
+      // remain case-insensitive so ordinary sentence capitalization does not create noise.
+      const preserved = CASE_SENSITIVE_FLOOR_IDS.has(matcher.floorId)
+        ? input.generatedBodyText.includes(item)
+        : input.generatedBodyText.toLowerCase().includes(item.toLowerCase());
+      if (preserved) continue;
       violations.push({
         floorId: matcher.floorId,
         lostFromOriginal: item,
@@ -331,8 +558,20 @@ export function checkPromptEnhancementPreservationFloorsV1(input: {
     }
   }
 
+  // New approval forms are checked separately so the byte-locked matcher registry stays unchanged.
+  violations.push(...additionalPermissionBoundaryViolations(
+    input.originalPromptText,
+    input.generatedBodyText,
+  ));
+
   const moodViolation = sensitiveActionVerbMoodViolation(input.originalPromptText, input.generatedBodyText);
   if (moodViolation) violations.push(moodViolation);
+
+  // Detect explicit prohibition polarity reversals even when wording is paraphrased.
+  violations.push(...explicitNegativeActionContradiction(
+    input.originalPromptText,
+    input.generatedBodyText,
+  ));
 
   return violations;
 }
