@@ -12,6 +12,14 @@ import {
 export function startWebhookServer(client: Client): Server {
   const app = express();
 
+  if (!config.webhookSecret) {
+    console.warn(
+      '⚠️  GITHUB_WEBHOOK_SECRET is not set — the /github-webhook endpoint is accepting requests WITHOUT ' +
+        'HMAC verification. Anyone who can reach this port can post to your Discord channel. ' +
+        'Set GITHUB_WEBHOOK_SECRET to enable verification.',
+    );
+  }
+
   app.get('/health', (_req, res) => {
     res.status(200).send('NexPath GitHub Webhook Service is running OK\n');
   });

@@ -8,7 +8,11 @@ on:
     types: [started]
   issues:
     types: [opened, closed]
-  pull_request:
+  # pull_request_target runs in the base repository's context, so DISCORD_WEBHOOK_URL
+  # is available even when the PR comes from a fork (plain `pull_request` withholds
+  # secrets on fork PRs). This is safe here: the job never checks out or executes any
+  # PR code — it only reads context.payload and POSTs a message to Discord.
+  pull_request_target:
     types: [opened, closed]
 
 jobs:
@@ -21,7 +25,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         with:
           script: |
-            // Secrets are unavailable on fork PRs and until configured — skip quietly.
+            // Skip quietly if the webhook URL has not been configured yet.
             if (!process.env.DISCORD_WEBHOOK_URL) {
               core.info('DISCORD_WEBHOOK_URL secret not set — skipping Discord notification.');
               return;
@@ -29,9 +33,15 @@ jobs:
 
             const AVATAR =
               'https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png';
+            // PR/issue titles come from users (including forks); neutralise Discord pings.
+            const safe = (value) =>
+              String(value ?? '')
+                .replace(/@(everyone|here|all)/gi, '@\u200b$1')
+                .replace(/<@/g, '<\u200b@')
+                .replace(/<#/g, '<\u200b#');
             const repoUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}`;
             const repoLabel = `[${context.repo.owner}/${context.repo.repo}](${repoUrl})`;
-            const actor = context.actor;
+            const actor = safe(context.actor);
 
             let content = null;
 
@@ -40,10 +50,10 @@ jobs:
             } else if (context.eventName === 'issues') {
               const issue = context.payload.issue;
               const emoji = context.payload.action === 'opened' ? '🐛 **Issue opened**' : '✅ **Issue closed**';
-              content = `${emoji} in ${repoLabel} by **${actor}**: #${issue.number} ${issue.title} (${issue.html_url})`;
-            } else if (context.eventName === 'pull_request') {
+              content = `${emoji} in ${repoLabel} by **${actor}**: #${issue.number} ${safe(issue.title)} (${issue.html_url})`;
+            } else if (context.eventName === 'pull_request' || context.eventName === 'pull_request_target') {
               const pr = context.payload.pull_request;
-              const label = `#${pr.number} ${pr.title} (${pr.html_url})`;
+              const label = `#${pr.number} ${safe(pr.title)} (${pr.html_url})`;
               if (context.payload.action === 'opened') {
                 content = `🔀 **PR opened** in ${repoLabel} by **${actor}**: ${label}`;
               } else if (pr.merged === true) {

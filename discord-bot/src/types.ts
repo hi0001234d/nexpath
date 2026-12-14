@@ -31,5 +31,20 @@ export function command(
 export function memberHasPermission(member: unknown, permission: PermissionResolvable): boolean {
   if (!member || typeof member !== 'object' || !('permissions' in member)) return false;
   const perms = (member as { permissions: unknown }).permissions;
-  return perms instanceof PermissionsBitField && perms.has(permission);
+
+  // Full GuildMember: permissions is a PermissionsBitField.
+  if (perms instanceof PermissionsBitField) {
+    return perms.has(permission);
+  }
+
+  // APIInteractionGuildMember: permissions is a decimal string bitfield (e.g. "4398046511103").
+  if (typeof perms === 'string') {
+    try {
+      return new PermissionsBitField(BigInt(perms)).has(permission);
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
 }
